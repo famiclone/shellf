@@ -4,6 +4,7 @@ import { LuLayoutGrid, LuList, LuPlus } from "react-icons/lu";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   getBoxArtAspectRatio,
+  isWishlistKind,
   LEGACY_REGION_MAP,
   type GameCondition,
   type Item,
@@ -69,6 +70,11 @@ function ItemGridCard({ item }: { item: Item }) {
               {t("game.pirateBadge")}
             </span>
           )}
+          {isWishlistKind(item.kind) && (
+            <span className="badge badge-wishlist" style={{ marginLeft: "0.35rem" }}>
+              {t("game.wishlistBadge")}
+            </span>
+          )}
         </div>
         {tagList.length > 0 && (
           <div className="genre-chip-row game-card-genres">
@@ -120,6 +126,11 @@ function ItemListRow({ item }: { item: Item }) {
           {item.isPirate && (
             <span className="badge badge-pirate" style={{ marginLeft: "0.35rem" }}>
               {t("game.pirateBadge")}
+            </span>
+          )}
+          {isWishlistKind(item.kind) && (
+            <span className="badge badge-wishlist" style={{ marginLeft: "0.35rem" }}>
+              {t("game.wishlistBadge")}
             </span>
           )}
         </div>
@@ -191,7 +202,11 @@ export function ItemsPage() {
         map.set(groupId, existing);
       }
       existing.items.push(item);
-      if (item.purchasePrice != null && Number.isFinite(item.purchasePrice)) {
+      if (
+        !isWishlistKind(item.kind) &&
+        item.purchasePrice != null &&
+        Number.isFinite(item.purchasePrice)
+      ) {
         const currency = item.currency?.trim() || "UAH";
         existing.purchaseByCurrency.set(
           currency,

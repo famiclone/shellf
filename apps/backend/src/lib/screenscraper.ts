@@ -1,5 +1,5 @@
 import type { GameCondition, Region } from "@shellf/shared";
-import { LEGACY_REGION_MAP } from "@shellf/shared";
+import { LEGACY_REGION_MAP, catalogIdSerialVariants } from "@shellf/shared";
 import { getAppSettingsData } from "./settings";
 
 const BASE_URL = "https://api.screenscraper.fr/api2";
@@ -361,22 +361,87 @@ function romRegionCodes(
   return [];
 }
 
-export async function lookupByHash(
-  crcOrOpts: string | LookupByHashOptions,
-  md5?: string,
-  sha1?: string,
-  systemShortName?: string,
-): Promise<ScreenScraperResult | null> {
-  const opts: LookupByHashOptions =
-    typeof crcOrOpts === "string"
-      ? {
-          crc: crcOrOpts,
-          md5: md5!,
-          sha1: sha1!,
-          systemShortName: systemShortName ?? "",
-        }
-      : crcOrOpts;
+export interface LookupBySerialOptions {
+  serial: string;
+  systemShortName: string;
+  region?: Region | string | null;
+  condition?: GameCondition | string | null;
+}
 
+type ParseJeuOptions = {
+  region?: Region | string | null;
+  condition?: GameCondition | string | null;
+  romRegions?: string[];
+};
+
+function parseJeuToResult(
+  jeu: Record<string, unknown>,
+  opts: ParseJeuOptions,
+): ScreenScraperResult {
+  const id = String(jeu.id ?? "");
+  const noms = asArray<SsName>(jeu.noms);
+  const synopsis = asArray<{ text?: string; langue?: string }>(jeu.synopsis);
+  const medias = asArray<SsMedia>(jeu.medias);
+  const romRegions = opts.romRegions ?? [];
+
+  const title = pickTitle(
+    noms,
+    opts.region,
+    typeof jeu.nom === "string" ? jeu.nom : null,
+  );
+
+  const description =
+    synopsis.find((s) => s.langue === "en")?.text ??
+    synopsis.find((s) => s.langue === "wor")?.text ??
+    synopsis[0]?.text ??
+    null;
+
+  const coverKind = coverKindForCondition(opts.condition);
+  let coverUrl: string | null = null;
+  if (coverKind === "cart") {
+    coverUrl =
+      pickCoverUrl(medias, CART_MEDIA_TYPES, opts.region, romRegions) ??
+      pickCoverUrl(medias, BOX_MEDIA_TYPES, opts.region, romRegions);
+  } else if (coverKind === "box") {
+    coverUrl = pickCoverUrl(medias, BOX_MEDIA_TYPES, opts.region, romRegions);
+  }
+
+  const rawPayload: Record<string, unknown> = {
+    id: jeu.id,
+    noms: jeu.noms,
+    synopsis: jeu.synopsis,
+    genres: jeu.genres,
+    systemeid: jeu.systemeid,
+    romRegions,
+    coverMedia: medias
+      .filter(
+        (m) =>
+          BOX_MEDIA_TYPES.includes(m.type as (typeof BOX_MEDIA_TYPES)[number]) ||
+          CART_MEDIA_TYPES.includes(m.type as (typeof CART_MEDIA_TYPES)[number]),
+      )
+      .slice(0, 40)
+      .map((m) => ({
+        type: m.type,
+        region: m.region ?? null,
+        parent: m.parent ?? null,
+        codes: mediaRegionCodes(m),
+        url: m.url,
+      })),
+  };
+
+  return {
+    externalId: id,
+    title,
+    description,
+    coverUrl,
+    genres: parseGenres(jeu),
+    rawPayload,
+  };
+}
+
+async function fetchJeuInfos(
+  extraParams: Record<string, string>,
+): Promise<Record<string, unknown> | null> {
   const config = await getConfig();
   if (!config) {
     throw new Error(
@@ -389,19 +454,8 @@ export async function lookupByHash(
     devpassword: config.devPassword,
     softname: config.softname,
     output: "json",
-    crc: opts.crc.toLowerCase(),
-    md5: opts.md5.toLowerCase(),
-    sha1: opts.sha1.toLowerCase(),
-    systemeid: mapPlatformToSystemId(opts.systemShortName),
-    romtype: "rom",
+    ...extraParams,
   });
-
-  if (opts.romFilename) {
-    params.set("romnom", opts.romFilename);
-  }
-  if (opts.romSize != null && Number.isFinite(opts.romSize)) {
-    params.set("romtaille", String(opts.romSize));
-  }
 
   const url = `${BASE_URL}/jeuInfos.php?${params}`;
   let response: Response;
@@ -447,64 +501,71 @@ export async function lookupByHash(
 
   const responseData = data.response as Record<string, unknown> | undefined;
   const jeu = (responseData?.jeu ?? data.jeu) as Record<string, unknown> | undefined;
-  if (!jeu) return null;
+  return jeu ?? null;
+}
 
-  const id = String(jeu.id ?? "");
-  const noms = asArray<SsName>(jeu.noms);
-  const synopsis = asArray<{ text?: string; langue?: string }>(jeu.synopsis);
-  const medias = asArray<SsMedia>(jeu.medias);
-  const romRegions = romRegionCodes(jeu, opts);
+export async function lookupBySerial(
+  opts: LookupBySerialOptions,
+): Promise<ScreenScraperResult | null> {
+  const systemeid = mapPlatformToSystemId(opts.systemShortName);
+  const variants = catalogIdSerialVariants(opts.serial);
+  if (!variants.length) return null;
 
-  const title = pickTitle(
-    noms,
-    opts.region,
-    typeof jeu.nom === "string" ? jeu.nom : null,
-  );
-
-  const description =
-    synopsis.find((s) => s.langue === "en")?.text ??
-    synopsis.find((s) => s.langue === "wor")?.text ??
-    synopsis[0]?.text ??
-    null;
-
-  const coverKind = coverKindForCondition(opts.condition);
-  let coverUrl: string | null = null;
-  if (coverKind === "cart") {
-    coverUrl =
-      pickCoverUrl(medias, CART_MEDIA_TYPES, opts.region, romRegions) ??
-      pickCoverUrl(medias, BOX_MEDIA_TYPES, opts.region, romRegions);
-  } else if (coverKind === "box") {
-    coverUrl = pickCoverUrl(medias, BOX_MEDIA_TYPES, opts.region, romRegions);
+  for (const serialnum of variants) {
+    const jeu = await fetchJeuInfos({
+      serialnum,
+      systemeid,
+    });
+    if (!jeu) continue;
+    return parseJeuToResult(jeu, {
+      region: opts.region,
+      condition: opts.condition,
+    });
   }
 
-  // Keep a trimmed payload — full media lists can be huge
-  const rawPayload: Record<string, unknown> = {
-    id: jeu.id,
-    noms: jeu.noms,
-    synopsis: jeu.synopsis,
-    genres: jeu.genres,
-    systemeid: jeu.systemeid,
-    romRegions,
-    coverMedia: medias
-      .filter((m) => BOX_MEDIA_TYPES.includes(m.type as (typeof BOX_MEDIA_TYPES)[number]) || CART_MEDIA_TYPES.includes(m.type as (typeof CART_MEDIA_TYPES)[number]))
-      .slice(0, 40)
-      .map((m) => ({
-        type: m.type,
-        region: m.region ?? null,
-        parent: m.parent ?? null,
-        codes: mediaRegionCodes(m),
-        url: m.url,
-      })),
+  return null;
+}
+
+export async function lookupByHash(
+  crcOrOpts: string | LookupByHashOptions,
+  md5?: string,
+  sha1?: string,
+  systemShortName?: string,
+): Promise<ScreenScraperResult | null> {
+  const opts: LookupByHashOptions =
+    typeof crcOrOpts === "string"
+      ? {
+          crc: crcOrOpts,
+          md5: md5!,
+          sha1: sha1!,
+          systemShortName: systemShortName ?? "",
+        }
+      : crcOrOpts;
+
+  const params: Record<string, string> = {
+    crc: opts.crc.toLowerCase(),
+    md5: opts.md5.toLowerCase(),
+    sha1: opts.sha1.toLowerCase(),
+    systemeid: mapPlatformToSystemId(opts.systemShortName),
+    romtype: "rom",
   };
 
-  return {
-    externalId: id,
-    title,
-    description,
-    coverUrl,
-    genres: parseGenres(jeu),
-    rawPayload,
-  };
+  if (opts.romFilename) {
+    params.romnom = opts.romFilename;
+  }
+  if (opts.romSize != null && Number.isFinite(opts.romSize)) {
+    params.romtaille = String(opts.romSize);
+  }
+
+  const jeu = await fetchJeuInfos(params);
+  if (!jeu) return null;
+
+  const romRegions = romRegionCodes(jeu, opts);
+  return parseJeuToResult(jeu, {
+    region: opts.region,
+    condition: opts.condition,
+    romRegions,
+  });
 }
 
 function mapPlatformToSystemId(shortName: string): string {

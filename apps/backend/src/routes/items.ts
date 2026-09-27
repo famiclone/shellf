@@ -5,8 +5,10 @@ import { Hono } from "hono";
 import {
   createItemSchema,
   updateItemSchema,
+  scrapePreviewSchema,
   kindHasFeature,
   normalizeTagNames,
+  normalizeCatalogId,
   priceForCondition,
   type GameCondition,
   type KindFeatures,
@@ -30,7 +32,7 @@ import {
 import { computeRomHashes } from "../lib/hashes";
 import { applyPatch, detectPatchFormat, PatchError } from "../lib/patcher";
 import { createZip, type ZipEntry } from "../lib/zip";
-import { lookupByHash } from "../lib/screenscraper";
+import { lookupByHash, lookupBySerial, type ScreenScraperResult } from "../lib/screenscraper";
 import {
   consoleNameForGroupSlug,
   lookupProduct,
@@ -54,6 +56,7 @@ import {
   patchedCachePath,
   relativeToData,
   resolveFromData,
+  resolveStoragePath,
   romPath,
   savePath,
 } from "../lib/storage";
@@ -131,6 +134,61 @@ function itemHasFeature(
   return kindHasFeature(item.kind?.features, feature);
 }
 
+async function saveScreenScraperResult(
+  itemId: number,
+  result: ScreenScraperResult,
+  existing?: typeof scrapedMetadata.$inferSelect | null,
+) {
+  const values = {
+    source: "screenscraper" as const,
+    externalId: result.externalId,
+    title: result.title,
+    description: result.description,
+    coverUrl: result.coverUrl,
+    rawPayload: result.rawPayload,
+    syncedAt: new Date().toISOString(),
+  };
+
+  if (existing) {
+    await db
+      .update(scrapedMetadata)
+      .set(values)
+      .where(eq(scrapedMetadata.itemId, itemId));
+  } else {
+    await db.insert(scrapedMetadata).values({ itemId, ...values });
+  }
+
+  if (result.genres.length > 0) {
+    await attachTagNames(itemId, result.genres);
+  }
+}
+
+async function scrapeItemFromSources(item: NonNullable<Awaited<ReturnType<typeof getItemOr404>>>) {
+  if (item.romFile) {
+    return lookupByHash({
+      crc: item.romFile.crc32,
+      md5: item.romFile.md5,
+      sha1: item.romFile.sha1,
+      systemShortName: item.group?.slug ?? "",
+      romFilename: item.romFile.originalFilename,
+      romSize: item.romFile.size,
+      region: item.region,
+      condition: item.condition,
+    });
+  }
+
+  if (item.catalogId) {
+    return lookupBySerial({
+      serial: item.catalogId,
+      systemShortName: item.group?.slug ?? "",
+      region: item.region,
+      condition: item.condition,
+    });
+  }
+
+  return undefined;
+}
+
 export const itemRoutes = new Hono();
 
 itemRoutes.get("/", async (c) => {
@@ -181,6 +239,50 @@ itemRoutes.get("/", async (c) => {
   return c.json(filtered.map(shapeItemWithTags));
 });
 
+itemRoutes.post("/scrape-preview", async (c) => {
+  const body = await c.req.json();
+  const parsed = scrapePreviewSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.flatten() }, 400);
+  }
+
+  const [group] = await db
+    .select()
+    .from(groups)
+    .where(eq(groups.id, parsed.data.groupId));
+  if (!group) return c.json({ error: "Групу не знайдено" }, 404);
+
+  const catalogId = normalizeCatalogId(parsed.data.catalogId);
+  if (!catalogId) {
+    return c.json({ error: "Вкажіть код продукту" }, 400);
+  }
+
+  try {
+    const result = await lookupBySerial({
+      serial: catalogId,
+      systemShortName: group.slug,
+      region: parsed.data.region,
+      condition: parsed.data.condition,
+    });
+
+    if (!result) {
+      return c.json({ error: "Гру не знайдено в ScreenScraper за цим кодом" }, 404);
+    }
+
+    return c.json({
+      externalId: result.externalId,
+      title: result.title,
+      description: result.description,
+      coverUrl: result.coverUrl,
+      genres: result.genres,
+    });
+  } catch (err) {
+    console.error("[scrape-preview]", err);
+    const message = err instanceof Error ? err.message : "Помилка ScreenScraper";
+    return c.json({ error: message }, 502);
+  }
+});
+
 itemRoutes.get("/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const item = await getItemOr404(id);
@@ -226,6 +328,7 @@ itemRoutes.post("/", async (c) => {
     .insert(items)
     .values({
       ...rest,
+      catalogId: normalizeCatalogId(parsed.data.catalogId),
       groupId,
       kindId,
       isPirate: parsed.data.isPirate ?? false,
@@ -276,6 +379,9 @@ itemRoutes.patch("/:id", async (c) => {
     patchValues.isPirate = itemData.isPirate ?? false;
   }
   if (itemData.notes !== undefined) patchValues.notes = itemData.notes;
+  if (itemData.catalogId !== undefined) {
+    patchValues.catalogId = normalizeCatalogId(itemData.catalogId);
+  }
   if (itemData.coverRotation !== undefined) {
     patchValues.coverRotation = itemData.coverRotation;
   }
@@ -555,7 +661,7 @@ async function getRomBuffer(
     throw new Error("ROM_NOT_FOUND");
   }
 
-  const romFullPath = resolveFromData(item.romFile.storagePath);
+  const romFullPath = resolveStoragePath(item.romFile.storagePath);
   const romBuffer = readFileSync(romFullPath);
   const ext = extname(item.romFile.originalFilename) || ".bin";
 
@@ -586,7 +692,7 @@ async function getRomBuffer(
     };
   }
 
-  const patchBuffer = readFileSync(resolveFromData(patch.storagePath));
+  const patchBuffer = readFileSync(resolveStoragePath(patch.storagePath));
   const patched = applyPatch(
     romBuffer,
     patchBuffer,
@@ -681,7 +787,7 @@ itemRoutes.get("/:id/pack", async (c) => {
     }
 
     for (const patch of item.patches ?? []) {
-      const patchFile = resolveFromData(patch.storagePath);
+      const patchFile = resolveStoragePath(patch.storagePath);
       if (!fileExists(patchFile)) continue;
       add(
         `patches/${patch.originalFilename || `${patch.name}.${patch.format}`}`,
@@ -699,7 +805,7 @@ itemRoutes.get("/:id/pack", async (c) => {
     }
 
     for (const save of item.saves ?? []) {
-      const saveFile = resolveFromData(save.storagePath);
+      const saveFile = resolveStoragePath(save.storagePath);
       if (!fileExists(saveFile)) continue;
       add(
         `saves/${save.originalFilename || `${save.name}.srm`}`,
@@ -894,7 +1000,7 @@ itemRoutes.get("/:id/saves/:saveId", async (c) => {
     return c.json({ error: "Сейв не знайдено" }, 404);
   }
 
-  const fullPath = resolveFromData(save.storagePath);
+  const fullPath = resolveStoragePath(save.storagePath);
   if (!fileExists(fullPath)) {
     return c.json({ error: "Файл не знайдено на диску" }, 404);
   }
@@ -986,49 +1092,21 @@ itemRoutes.post("/:id/scrape", async (c) => {
   if (!itemHasFeature(item, "scrape")) {
     return c.json({ error: "Scrape не підтримується для цього kind" }, 400);
   }
-  if (!item.romFile) {
-    return c.json({ error: "Завантажте ROM для пошуку в ScreenScraper" }, 400);
+  if (!item.romFile && !item.catalogId) {
+    return c.json(
+      { error: "Завантажте ROM або вкажіть код продукту (SLPS-11111, DMG-SM) для ScreenScraper" },
+      400,
+    );
   }
 
   try {
-    const result = await lookupByHash({
-      crc: item.romFile.crc32,
-      md5: item.romFile.md5,
-      sha1: item.romFile.sha1,
-      systemShortName: item.group?.slug ?? "",
-      romFilename: item.romFile.originalFilename,
-      romSize: item.romFile.size,
-      region: item.region,
-      condition: item.condition,
-    });
+    const result = await scrapeItemFromSources(item);
 
     if (!result) {
       return c.json({ error: "Айтем не знайдено в ScreenScraper" }, 404);
     }
 
-    const existing = item.scrapedMetadata;
-    const values = {
-      source: "screenscraper",
-      externalId: result.externalId,
-      title: result.title,
-      description: result.description,
-      coverUrl: result.coverUrl,
-      rawPayload: result.rawPayload,
-      syncedAt: new Date().toISOString(),
-    };
-
-    if (existing) {
-      await db
-        .update(scrapedMetadata)
-        .set(values)
-        .where(eq(scrapedMetadata.itemId, id));
-    } else {
-      await db.insert(scrapedMetadata).values({ itemId: id, ...values });
-    }
-
-    if (result.genres.length > 0) {
-      await attachTagNames(id, result.genres);
-    }
+    await saveScreenScraperResult(id, result, item.scrapedMetadata);
 
     const updated = await getItemOr404(id);
     return c.json(updated);

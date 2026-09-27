@@ -21,7 +21,7 @@ kindRoutes.post("/", async (c) => {
   return c.json(
     {
       error:
-        "Kinds are fixed (Game, Audio, Video, Card, Book). Assign one when creating a group.",
+        "Kinds are fixed (Game, Audio, Video, Card, Book, Wishlist). Assign one when creating a group.",
     },
     403,
   );

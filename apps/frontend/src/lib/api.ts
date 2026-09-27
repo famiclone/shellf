@@ -11,6 +11,9 @@ import type {
   Platform,
   PublicAppSettings,
   Tag,
+  ScrapePreviewInput,
+  ScrapePreviewResult,
+  RomLibraryScanResult,
   UpdateAppSettingsInput,
   UpdateGroupInput,
   UpdateItemInput,
@@ -42,6 +45,10 @@ export const api = {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
+    }),
+  scanRomLibrary: () =>
+    request<RomLibraryScanResult>("/settings/rom-library/scan", {
+      method: "POST",
     }),
 
   getKinds: () => request<Kind[]>("/kinds"),
@@ -187,6 +194,12 @@ export const api = {
     `/api/items/${itemId}/saves/${saveId}`,
   scrapeItem: (id: number) =>
     request<Item>(`/items/${id}/scrape`, { method: "POST" }),
+  scrapePreview: (data: ScrapePreviewInput) =>
+    request<ScrapePreviewResult>("/items/scrape-preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }),
   syncItemPrices: (id: number) =>
     request<Item>(`/items/${id}/prices/sync`, { method: "POST" }),
 

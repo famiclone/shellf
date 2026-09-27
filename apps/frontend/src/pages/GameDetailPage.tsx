@@ -21,6 +21,7 @@ import type { GameCondition, MediaType, Region } from "@shellf/shared";
 import {
   getBoxArtAspectRatio,
   kindHasFeature,
+  isWishlistKind,
   LEGACY_REGION_MAP,
   nextCoverRotation,
   normalizeCoverRotation,
@@ -101,6 +102,7 @@ export function GameDetailPage() {
   }
 
   const features = game.kind?.features;
+  const isWishlist = isWishlistKind(game.kind);
   const hasRom = kindHasFeature(features, "rom");
   const hasEmulator = kindHasFeature(features, "emulator");
   const hasPatches = kindHasFeature(features, "patches");
@@ -252,6 +254,12 @@ export function GameDetailPage() {
                     <dd>{game.kind.name}</dd>
                   </>
                 )}
+                {game.catalogId && (
+                  <>
+                    <dt style={{ color: "var(--text-muted)" }}>{t("game.catalogId")}</dt>
+                    <dd style={{ fontFamily: "var(--mono)" }}>{game.catalogId}</dd>
+                  </>
+                )}
                 {game.region && (
                   <>
                     <dt style={{ color: "var(--text-muted)" }}>{t("game.region")}</dt>
@@ -268,14 +276,18 @@ export function GameDetailPage() {
                     <dd>{t(`condition.${game.condition as GameCondition}` as MessageKey)}</dd>
                   </>
                 )}
-                <dt style={{ color: "var(--text-muted)" }}>{t("game.isPirate")}</dt>
-                <dd>
-                  {game.isPirate ? (
-                    <span className="badge badge-pirate">{t("game.pirateYes")}</span>
-                  ) : (
-                    t("game.pirateNo")
-                  )}
-                </dd>
+                {!isWishlist && (
+                  <>
+                    <dt style={{ color: "var(--text-muted)" }}>{t("game.isPirate")}</dt>
+                    <dd>
+                      {game.isPirate ? (
+                        <span className="badge badge-pirate">{t("game.pirateYes")}</span>
+                      ) : (
+                        t("game.pirateNo")
+                      )}
+                    </dd>
+                  </>
+                )}
                 {(getItemTagList(game).length > 0) && (
                   <>
                     <dt style={{ color: "var(--text-muted)" }}>{t("game.tags")}</dt>
@@ -296,7 +308,9 @@ export function GameDetailPage() {
                 )}
                 {game.purchasePrice != null && (
                   <>
-                    <dt style={{ color: "var(--text-muted)" }}>{t("game.boughtFor")}</dt>
+                    <dt style={{ color: "var(--text-muted)" }}>
+                      {isWishlist ? t("game.targetPrice") : t("game.boughtFor")}
+                    </dt>
                     <dd>
                       {game.purchasePrice.toLocaleString(numberLocale)} {game.currency ?? "UAH"}
                     </dd>

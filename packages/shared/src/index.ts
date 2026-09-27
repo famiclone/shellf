@@ -87,6 +87,134 @@ export const LEGACY_REGION_MAP: Record<string, Region> = {
   PAL: "PAL",
 };
 
+/**
+ * Common dump / No-Intro parenthetical tags → catalog region.
+ * Checked case-insensitively; longer / more specific keys first via Map order.
+ */
+const ROM_FILENAME_REGION_TAGS: Array<[string, Region]> = [
+  ["ntsc-j", "NTSC-J"],
+  ["ntsc-u", "NTSC-U"],
+  ["ntsc-jpn", "NTSC-J"],
+  ["ntsc-usa", "NTSC-U"],
+  ["japan", "NTSC-J"],
+  ["japanese", "NTSC-J"],
+  ["usa", "NTSC-U"],
+  ["america", "NTSC-U"],
+  ["europe", "PAL"],
+  ["european", "PAL"],
+  ["australia", "PAL"],
+  ["france", "PAL"],
+  ["germany", "PAL"],
+  ["spain", "PAL"],
+  ["italy", "PAL"],
+  ["sweden", "PAL"],
+  ["world", "OTHER"],
+  ["ntsc", "NTSC-U"],
+  ["pal", "PAL"],
+  ["jap", "NTSC-J"],
+  ["jpn", "NTSC-J"],
+  ["eur", "PAL"],
+  ["uk", "PAL"],
+  ["ue", "PAL"],
+  ["ju", "NTSC-J"],
+  ["jp", "NTSC-J"],
+  ["us", "NTSC-U"],
+  ["eu", "PAL"],
+  ["au", "PAL"],
+  ["fr", "PAL"],
+  ["de", "PAL"],
+  ["es", "PAL"],
+  ["it", "PAL"],
+  ["nl", "PAL"],
+  ["sw", "PAL"],
+  ["j", "NTSC-J"],
+  ["u", "NTSC-U"],
+  ["e", "PAL"],
+  ["w", "OTHER"],
+  ["a", "PAL"],
+  ["f", "PAL"],
+  ["g", "PAL"],
+  ["s", "PAL"],
+  ["i", "PAL"],
+];
+
+export interface ParsedRomFilename {
+  /** Basename without extension, region tags stripped when recognized. */
+  title: string;
+  /** Detected region, or null if none found. */
+  region: Region | null;
+}
+
+/**
+ * Parse dump-style ROM filenames, e.g. "Super Mario Bros. (J).nes" →
+ * title "Super Mario Bros.", region NTSC-J.
+ */
+export function parseRomFilename(filename: string): ParsedRomFilename {
+  const base = basenameWithoutExt(filename).trim();
+  if (!base) return { title: filename, region: null };
+
+  let region: Region | null = null;
+  let title = base;
+
+  const tagRe = /\(([^)]+)\)/g;
+  const toStrip: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = tagRe.exec(base)) !== null) {
+    const inner = match[1]!.trim();
+    // Multi-codes like "JU", "UE", "JUE" — take first letter that maps
+    const resolved = resolveFilenameRegionTag(inner);
+    if (resolved) {
+      if (!region) region = resolved;
+      toStrip.push(match[0]!);
+    }
+  }
+
+  for (const tag of toStrip) {
+    title = title.replace(tag, "");
+  }
+  title = title.replace(/\s+/g, " ").replace(/\s+-\s+/g, " - ").trim();
+  title = title.replace(/[\s._-]+$/g, "").trim() || base;
+
+  return { title, region };
+}
+
+function basenameWithoutExt(filename: string): string {
+  const name = filename.includes("/") || filename.includes("\\")
+    ? filename.replace(/^.*[/\\]/, "")
+    : filename;
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return name;
+  return name.slice(0, dot);
+}
+
+function resolveFilenameRegionTag(raw: string): Region | null {
+  const normalized = raw.trim().toLowerCase().replace(/_/g, " ");
+  if (!normalized) return null;
+
+  for (const [tag, region] of ROM_FILENAME_REGION_TAGS) {
+    if (normalized === tag) return region;
+  }
+
+  // Comma/slash lists: "Japan, USA" / "J/U"
+  const parts = normalized.split(/[,/;+]+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    for (const part of parts) {
+      const hit = resolveFilenameRegionTag(part);
+      if (hit) return hit;
+    }
+  }
+
+  // Compact multi-region codes without separators: "JU", "UE", "JUE"
+  if (/^[juewa]+$/i.test(normalized) && normalized.length >= 2 && normalized.length <= 4) {
+    for (const ch of normalized) {
+      const hit = resolveFilenameRegionTag(ch);
+      if (hit) return hit;
+    }
+  }
+
+  return null;
+}
+
 export const TAG_PRESETS = [
   "Action",
   "Adventure",
@@ -159,6 +287,12 @@ export const DEFAULT_KINDS = [
   { slug: "video", name: "Video", isSystem: true, features: {} },
   { slug: "card", name: "Card", isSystem: true, features: {} },
   { slug: "book", name: "Book", isSystem: true, features: {} },
+  {
+    slug: "wishlist",
+    name: "Wishlist",
+    isSystem: true,
+    features: {},
+  },
 ] as const;
 
 /** Fixed item/group type slugs. */
@@ -172,6 +306,7 @@ export const LEGACY_KIND_SLUG_MAP: Record<string, KindSlug> = {
   video: "video",
   card: "card",
   book: "book",
+  wishlist: "wishlist",
   figure: "card",
   lego: "card",
   disc: "video",
@@ -206,6 +341,12 @@ export function kindHasFeature(
   return Boolean(features?.[feature]);
 }
 
+export function isWishlistKind(
+  kind: { slug?: string | null } | null | undefined,
+): boolean {
+  return kind?.slug === "wishlist";
+}
+
 export function slugify(input: string): string {
   return input
     .trim()
@@ -214,6 +355,35 @@ export function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48) || "item";
+}
+
+/** Trim product/catalog IDs (SLPS-11111, DMG-SM, …). Empty → null. */
+export function normalizeCatalogId(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  return trimmed.length ? trimmed.slice(0, 48) : null;
+}
+
+/**
+ * Serial/catalog variants for ScreenScraper lookup (serialnum param).
+ * Tries SLPS-11111, SLPS 11111, DMG-SM, etc.
+ */
+export function catalogIdSerialVariants(value: string | null | undefined): string[] {
+  const normalized = normalizeCatalogId(value);
+  if (!normalized) return [];
+
+  const upper = normalized.toUpperCase();
+  const out = new Set<string>();
+  out.add(upper);
+  out.add(upper.replace(/\s+/g, "-"));
+
+  const spaced = upper.match(/^([A-Z]{2,4})\s+([A-Z0-9][A-Z0-9-]*)$/);
+  if (spaced) out.add(`${spaced[1]}-${spaced[2]}`);
+
+  const compact = upper.match(/^([A-Z]{2,4})([0-9][0-9-]*)$/);
+  if (compact) out.add(`${compact[1]}-${compact[2]}`);
+
+  return [...out];
 }
 
 /**
@@ -332,6 +502,7 @@ const itemFieldsSchema = z.object({
   condition: z.enum(GAME_CONDITIONS).optional().nullable(),
   isPirate: z.boolean().optional().nullable(),
   notes: z.string().optional().nullable(),
+  catalogId: z.string().max(48).optional().nullable(),
   /** Main cover rotation in degrees (0, 90, 180, 270). */
   coverRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
   /** Tag IDs to attach (replaces existing when provided on update). */
@@ -359,11 +530,27 @@ export const updateItemSchema = itemFieldsSchema
     coverUrl: z.string().optional().nullable(),
   });
 
+export const scrapePreviewSchema = z.object({
+  groupId: z.number().int().positive(),
+  catalogId: z.string().min(1).max(48),
+  region: z.enum(REGIONS).optional().nullable(),
+  condition: z.enum(GAME_CONDITIONS).optional().nullable(),
+});
+
 export type CreateKindInput = z.infer<typeof createKindSchema>;
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 export type UpdateGroupInput = z.infer<typeof updateGroupSchema>;
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
+export type ScrapePreviewInput = z.infer<typeof scrapePreviewSchema>;
+
+export interface ScrapePreviewResult {
+  externalId: string;
+  title: string | null;
+  description: string | null;
+  coverUrl: string | null;
+  genres: string[];
+}
 
 /** @deprecated Use DEFAULT_GROUPS */
 export const DEFAULT_PLATFORMS = DEFAULT_GROUPS.map((g) => ({
@@ -395,11 +582,19 @@ export const screenscraperSettingsSchema = z.object({
   devPassword: z.string().default(""),
 });
 
+export const romLibrarySettingsSchema = z.object({
+  /** Absolute path to roms root (`roms/gb/...`). Empty = disabled / use ROMS_DIR env. */
+  path: z.string().default(""),
+  /** When false, auto-scan is paused even if path is set. */
+  enabled: z.boolean().default(true),
+});
+
 export const appSettingsDataSchema = z.object({
   theme: z.enum(THEMES).default("dark"),
   locale: z.enum(LOCALES).default("en"),
   screenscraper: screenscraperSettingsSchema.default({}),
   emulator: z.record(z.unknown()).default({}),
+  romLibrary: romLibrarySettingsSchema.default({}),
 });
 
 export const updateAppSettingsSchema = z.object({
@@ -413,6 +608,12 @@ export const updateAppSettingsSchema = z.object({
     })
     .optional(),
   emulator: z.record(z.unknown()).optional(),
+  romLibrary: z
+    .object({
+      path: z.string().optional(),
+      enabled: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export type AppSettingsData = z.infer<typeof appSettingsDataSchema>;
@@ -427,7 +628,34 @@ export const DEFAULT_APP_SETTINGS: AppSettingsData = {
     devPassword: "",
   },
   emulator: {},
+  romLibrary: {
+    path: "",
+    enabled: true,
+  },
 };
+
+/** Folder name under roms/ → group slug. Exact DEFAULT_GROUPS slugs also match. */
+export const ROM_LIBRARY_FOLDER_ALIASES: Record<string, string> = {
+  fc: "famicom",
+  ps1: "psx",
+  psx: "psx",
+};
+
+/** Groups auto-created when a library folder needs them. */
+export const ROM_LIBRARY_AUTO_GROUPS: Array<{
+  slug: string;
+  name: string;
+  emulatorCore: string | null;
+}> = [
+  { slug: "psx", name: "PlayStation", emulatorCore: null },
+];
+
+export interface RomLibraryScanResult {
+  created: number;
+  skipped: number;
+  errors: string[];
+  root: string | null;
+}
 
 export interface PublicAppSettings {
   theme: Theme;
@@ -438,6 +666,12 @@ export interface PublicAppSettings {
     configured: boolean;
   };
   emulator: Record<string, unknown>;
+  romLibrary: {
+    path: string;
+    enabled: boolean;
+    /** Effective root after settings + ROMS_DIR env. */
+    effectivePath: string | null;
+  };
 }
 
 export interface Kind {
@@ -549,6 +783,8 @@ export interface Item {
   condition: GameCondition | null;
   isPirate: boolean;
   notes: string | null;
+  /** Product / catalog code on box or cart (SLPS-11111, DMG-SM, …). */
+  catalogId: string | null;
   /** Main cover art rotation in degrees: 0, 90, 180, or 270. */
   coverRotation: CoverRotation;
   tags?: Tag[];

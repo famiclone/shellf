@@ -78,6 +78,20 @@
       "when": 1783760000000,
       "tag": "0010_cover_rotation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1783770000000,
+      "tag": "0011_wishlist_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1783780000000,
+      "tag": "0012_catalog_id",
+      "breakpoints": true
     }
   ]
 }

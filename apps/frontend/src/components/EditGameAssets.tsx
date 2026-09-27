@@ -373,15 +373,30 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
           ) : (
             <div className="edit-asset-empty">
               <span>{t("assets.romMissing")}</span>
-              <button
-                type="button"
-                className="btn-secondary with-icon"
-                disabled={isBusy}
-                onClick={() => romInputRef.current?.click()}
-              >
-                <LuUpload aria-hidden />
-                {t("common.upload")}
-              </button>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn-secondary with-icon"
+                  disabled={isBusy}
+                  onClick={() => romInputRef.current?.click()}
+                >
+                  <LuUpload aria-hidden />
+                  {t("common.upload")}
+                </button>
+                {showScrape && game.catalogId && (
+                  <button
+                    type="button"
+                    className="btn-secondary with-icon"
+                    disabled={isBusy}
+                    onClick={() => scrapeMutation.mutate()}
+                  >
+                    <LuCloudDownload aria-hidden />
+                    {scrapeMutation.isPending
+                      ? t("game.syncing")
+                      : t("assets.screenscraper")}
+                  </button>
+                )}
+              </div>
             </div>
           )}
           <input

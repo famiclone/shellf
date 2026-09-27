@@ -8,6 +8,7 @@ import {
   REGIONS,
   LEGACY_REGION_MAP,
   normalizeTagNames,
+  isWishlistKind,
   type GameCondition,
   type Region,
 } from "@shellf/shared";
@@ -29,6 +30,7 @@ export function EditGamePage() {
   const [condition, setCondition] = useState<GameCondition | "">("");
   const [isPirate, setIsPirate] = useState(false);
   const [notes, setNotes] = useState("");
+  const [catalogId, setCatalogId] = useState("");
   const [description, setDescription] = useState("");
   const [tagNames, setTagNames] = useState<string[]>([]);
   const [customTag, setCustomTag] = useState("");
@@ -58,6 +60,7 @@ export function EditGamePage() {
     setCondition(game.condition ?? "");
     setIsPirate(Boolean(game.isPirate));
     setNotes(game.notes ?? "");
+    setCatalogId(game.catalogId ?? "");
     setDescription(game.scrapedMetadata?.description ?? "");
     setTagNames(normalizeTagNames(getItemTagList(game).map((t) => t.name)));
   }, [game]);
@@ -72,6 +75,7 @@ export function EditGamePage() {
         condition: condition || null,
         isPirate,
         notes: notes || null,
+        catalogId: catalogId.trim() || null,
         description: description.trim() ? description.trim() : null,
         tags: normalizeTagNames(tagNames),
       }),
@@ -126,6 +130,7 @@ export function EditGamePage() {
     (name, index, arr) =>
       arr.findIndex((n) => n.toLowerCase() === name.toLowerCase()) === index,
   );
+  const isWishlist = isWishlistKind(game.kind);
 
   return (
     <div>
@@ -148,6 +153,19 @@ export function EditGamePage() {
             <input value={game.group?.name ?? ""} disabled />
           </div>
           <div className="form-group">
+            <label>{t("editGame.catalogId")}</label>
+            <input
+              value={catalogId}
+              onChange={(e) => setCatalogId(e.target.value)}
+              placeholder={t("editGame.catalogIdPlaceholder")}
+              spellCheck={false}
+              autoCapitalize="characters"
+            />
+            <p className="settings-hint" style={{ marginTop: "0.35rem" }}>
+              {t("editGame.catalogIdHint")}
+            </p>
+          </div>
+          <div className="form-group">
             <label>{t("editGame.region")}</label>
             <select value={region} onChange={(e) => setRegion(e.target.value as Region | "")}>
               <option value="">{t("common.notSpecified")}</option>
@@ -159,7 +177,7 @@ export function EditGamePage() {
             </select>
           </div>
           <div className="form-group">
-            <label>{t("editGame.purchasePrice")}</label>
+            <label>{isWishlist ? t("editGame.targetPrice") : t("editGame.purchasePrice")}</label>
             <div style={{ display: "flex", gap: "0.5rem" }}>
               <input
                 type="number"
@@ -193,16 +211,18 @@ export function EditGamePage() {
               ))}
             </select>
           </div>
-          <div className="form-group">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={isPirate}
-                onChange={(e) => setIsPirate(e.target.checked)}
-              />
-              {t("editGame.isPirate")}
-            </label>
-          </div>
+          {!isWishlist && (
+            <div className="form-group">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={isPirate}
+                  onChange={(e) => setIsPirate(e.target.checked)}
+                />
+                {t("editGame.isPirate")}
+              </label>
+            </div>
+          )}
           <div className="form-group">
             <label>{t("editGame.tags")}</label>
             <p className="settings-hint" style={{ marginBottom: "0.65rem" }}>

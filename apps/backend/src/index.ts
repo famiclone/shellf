@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { runMigrations } from "./db";
+import { startRomLibraryWatcher } from "./lib/rom-library";
 import { ensureDataDirs } from "./lib/storage";
 import { groupRoutes } from "./routes/groups";
 import { itemRoutes } from "./routes/items";
@@ -11,6 +12,7 @@ import { tagRoutes } from "./routes/tags";
 
 ensureDataDirs();
 runMigrations();
+startRomLibraryWatcher();
 
 const app = new Hono();
 

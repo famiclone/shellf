@@ -4,6 +4,7 @@ import { LuPencil, LuPlus, LuSave, LuX } from "react-icons/lu";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   getBoxArtAspectRatio,
+  isWishlistKind,
   LEGACY_REGION_MAP,
   type GameCondition,
   type Region,
@@ -270,6 +271,11 @@ export function PlatformGamesPage() {
                     {item.isPirate && (
                       <span className="badge badge-pirate" style={{ marginLeft: "0.35rem" }}>
                         {t("game.pirateBadge")}
+                      </span>
+                    )}
+                    {isWishlistKind(item.kind) && (
+                      <span className="badge badge-wishlist" style={{ marginLeft: "0.35rem" }}>
+                        {t("game.wishlistBadge")}
                       </span>
                     )}
                   </div>

@@ -1,12 +1,15 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { LuScanSearch } from "react-icons/lu";
 import { useNavigate } from "react-router-dom";
 import {
   GAME_CONDITIONS,
   kindHasFeature,
+  isWishlistKind,
   REGIONS,
   type GameCondition,
   type Region,
+  type ScrapePreviewResult,
 } from "@shellf/shared";
 import { api } from "../lib/api";
 import { useI18n, type MessageKey } from "../lib/i18n";
@@ -24,6 +27,8 @@ export function AddGamePage() {
   const [condition, setCondition] = useState<GameCondition | "">("");
   const [isPirate, setIsPirate] = useState(false);
   const [notes, setNotes] = useState("");
+  const [catalogId, setCatalogId] = useState("");
+  const [scrapePreview, setScrapePreview] = useState<ScrapePreviewResult | null>(null);
   const [error, setError] = useState("");
 
   const { data: groups } = useQuery({
@@ -42,6 +47,8 @@ export function AddGamePage() {
       ? kinds?.find((k) => k.id === selectedGroup.kindId)
       : undefined) ?? kinds?.find((k) => k.slug === "game");
   const hasRomFeature = kindHasFeature(selectedKind?.features, "rom");
+  const showScrape = kindHasFeature(selectedKind?.features, "scrape");
+  const isWishlist = isWishlistKind(selectedKind);
 
   const steps = useMemo(() => {
     const list = [
@@ -55,12 +62,38 @@ export function AddGamePage() {
 
   const createMutation = useMutation({
     mutationFn: api.createItem,
-    onSuccess: (item) => {
+    onSuccess: async (item) => {
       setItemId(item.id);
-      setStep(hasRomFeature ? 1 : 2);
       setError("");
+      if (catalogId.trim() && showScrape) {
+        try {
+          await api.scrapeItem(item.id);
+        } catch (err) {
+          setError((err as Error).message);
+        }
+      }
+      setStep(hasRomFeature ? 1 : 2);
     },
     onError: (err) => setError((err as Error).message),
+  });
+
+  const lookupMutation = useMutation({
+    mutationFn: () =>
+      api.scrapePreview({
+        groupId: Number(groupId),
+        catalogId: catalogId.trim(),
+        region: region || null,
+        condition: condition || null,
+      }),
+    onSuccess: (result) => {
+      setScrapePreview(result);
+      if (result.title && !title.trim()) setTitle(result.title);
+      setError("");
+    },
+    onError: (err) => {
+      setScrapePreview(null);
+      setError((err as Error).message);
+    },
   });
 
   const uploadRomMutation = useMutation({
@@ -100,13 +133,19 @@ export function AddGamePage() {
   });
 
   function handleStep0() {
-    if (!title || !groupId) {
+    if (!groupId) {
+      setError(t("addGame.errorTitlePlatform"));
+      return;
+    }
+    const resolvedTitle = title.trim() || scrapePreview?.title?.trim() || "";
+    if (!resolvedTitle && !catalogId.trim()) {
       setError(t("addGame.errorTitlePlatform"));
       return;
     }
     createMutation.mutate({
-      title,
+      title: resolvedTitle || catalogId.trim(),
       groupId: Number(groupId),
+      catalogId: catalogId.trim() || null,
       region: region || null,
       purchasePrice: purchasePrice ? Number(purchasePrice) : null,
       currency,
@@ -142,14 +181,13 @@ export function AddGamePage() {
         {step === 0 && (
           <>
             <div className="form-group">
-              <label>{t("addGame.titleLabel")}</label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contra" />
-            </div>
-            <div className="form-group">
               <label>{t("addGame.platformLabel")}</label>
               <select
                 value={groupId}
-                onChange={(e) => setGroupId(e.target.value ? Number(e.target.value) : "")}
+                onChange={(e) => {
+                  setGroupId(e.target.value ? Number(e.target.value) : "");
+                  setScrapePreview(null);
+                }}
               >
                 <option value="">{t("addGame.selectPlatform")}</option>
                 {groups?.map((g) => (
@@ -158,6 +196,89 @@ export function AddGamePage() {
                   </option>
                 ))}
               </select>
+            </div>
+            {showScrape && (
+              <div className="form-group">
+                <label>{t("addGame.catalogId")}</label>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <input
+                    value={catalogId}
+                    onChange={(e) => {
+                      setCatalogId(e.target.value);
+                      setScrapePreview(null);
+                    }}
+                    placeholder={t("addGame.catalogIdPlaceholder")}
+                    spellCheck={false}
+                    autoCapitalize="characters"
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary with-icon"
+                    disabled={
+                      !catalogId.trim() || !groupId || lookupMutation.isPending
+                    }
+                    onClick={() => lookupMutation.mutate()}
+                  >
+                    <LuScanSearch aria-hidden />
+                    {lookupMutation.isPending
+                      ? t("addGame.catalogLookupLoading")
+                      : t("addGame.catalogLookup")}
+                  </button>
+                </div>
+                <p className="settings-hint" style={{ marginTop: "0.35rem" }}>
+                  {t("addGame.catalogIdHint")}
+                </p>
+                {scrapePreview && (
+                  <div
+                    className="card"
+                    style={{
+                      marginTop: "0.75rem",
+                      padding: "0.75rem",
+                      display: "flex",
+                      gap: "0.75rem",
+                      alignItems: "flex-start",
+                    }}
+                  >
+                    {scrapePreview.coverUrl && (
+                      <img
+                        src={scrapePreview.coverUrl}
+                        alt=""
+                        style={{
+                          width: 64,
+                          height: "auto",
+                          borderRadius: 4,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <strong>{scrapePreview.title ?? t("addGame.catalogLookupFound")}</strong>
+                      {scrapePreview.description && (
+                        <p
+                          style={{
+                            margin: "0.35rem 0 0",
+                            fontSize: "0.85rem",
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          {scrapePreview.description.slice(0, 160)}
+                          {scrapePreview.description.length > 160 ? "…" : ""}
+                        </p>
+                      )}
+                      {scrapePreview.genres.length > 0 && (
+                        <p style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
+                          {scrapePreview.genres.join(", ")}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="form-group">
+              <label>{t("addGame.titleLabel")}</label>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Contra" />
             </div>
             <button className="btn-primary" onClick={handleStep0} disabled={createMutation.isPending}>
               {createMutation.isPending ? t("addGame.creating") : t("common.next")}
@@ -234,7 +355,7 @@ export function AddGamePage() {
               </select>
             </div>
             <div className="form-group">
-              <label>{t("addGame.purchasePrice")}</label>
+              <label>{isWishlist ? t("addGame.targetPrice") : t("addGame.purchasePrice")}</label>
               <div style={{ display: "flex", gap: "0.5rem" }}>
                 <input
                   type="number"
@@ -268,16 +389,18 @@ export function AddGamePage() {
                 ))}
               </select>
             </div>
-            <div className="form-group">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={isPirate}
-                  onChange={(e) => setIsPirate(e.target.checked)}
-                />
-                {t("addGame.isPirate")}
-              </label>
-            </div>
+            {!isWishlist && (
+              <div className="form-group">
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={isPirate}
+                    onChange={(e) => setIsPirate(e.target.checked)}
+                  />
+                  {t("addGame.isPirate")}
+                </label>
+              </div>
+            )}
             <div className="form-group">
               <label>{t("addGame.notes")}</label>
               <textarea

@@ -226,6 +226,11 @@ label {
   color: var(--danger);
 }
 
+.badge-wishlist {
+  background: rgba(99, 102, 241, 0.15);
+  color: var(--accent);
+}
+
 .error {
   color: var(--danger);
   font-size: 0.875rem;

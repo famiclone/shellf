@@ -1,8 +1,14 @@
-import { join, dirname } from "node:path";
+import { join, dirname, isAbsolute } from "node:path";
 import { mkdirSync, existsSync, rmSync, unlinkSync, readdirSync } from "node:fs";
 import { DATA_DIR } from "../lib/config";
 
 const DATA_DIR_ENV = process.env.DATA_DIR ?? DATA_DIR;
+
+/** Prefix for ROM paths that live in the external library (not copied into data/). */
+export const LIBRARY_PREFIX = "library:";
+
+/** Cached absolute path to roms root; updated from settings / scan. */
+let romLibraryRoot: string | null = null;
 
 export const paths = {
   root: DATA_DIR_ENV,
@@ -18,6 +24,25 @@ export function ensureDataDirs() {
   for (const dir of Object.values(paths)) {
     mkdirSync(dir, { recursive: true });
   }
+}
+
+export function setRomLibraryRoot(path: string | null | undefined) {
+  const trimmed = path?.trim() || "";
+  romLibraryRoot = trimmed || null;
+}
+
+export function getRomLibraryRoot(): string | null {
+  if (romLibraryRoot) return romLibraryRoot;
+  const fromEnv = process.env.ROMS_DIR?.trim();
+  return fromEnv || null;
+}
+
+export function isLibraryPath(storagePath: string): boolean {
+  return storagePath.startsWith(LIBRARY_PREFIX);
+}
+
+export function libraryStoragePath(relativePath: string): string {
+  return `${LIBRARY_PREFIX}${relativePath.replace(/\\/g, "/")}`;
 }
 
 export function romPath(groupId: number, itemId: number, filename: string) {
@@ -55,6 +80,24 @@ export function resolveFromData(relativePath: string) {
   return join(DATA_DIR_ENV, relativePath);
 }
 
+/**
+ * Resolve a stored path: `library:rel` under rom library root, else under DATA_DIR.
+ */
+export function resolveStoragePath(storagePath: string): string {
+  if (isLibraryPath(storagePath)) {
+    const root = getRomLibraryRoot();
+    if (!root) {
+      throw new Error("ROM library path is not configured");
+    }
+    const rel = storagePath.slice(LIBRARY_PREFIX.length);
+    if (!rel || rel.includes("..") || isAbsolute(rel)) {
+      throw new Error("Invalid library ROM path");
+    }
+    return join(root, rel);
+  }
+  return resolveFromData(storagePath);
+}
+
 export function fileExists(path: string) {
   return existsSync(path);
 }
@@ -75,8 +118,10 @@ function safeRmDir(path: string) {
   }
 }
 
-export function deleteStoredFile(relativePath: string) {
-  safeUnlink(resolveFromData(relativePath));
+/** Unlink uploaded files only — never delete external library ROMs. */
+export function deleteStoredFile(storagePath: string) {
+  if (isLibraryPath(storagePath)) return;
+  safeUnlink(resolveFromData(storagePath));
 }
 
 export function clearPatchedCache(itemId: number) {
@@ -101,7 +146,7 @@ export function deleteItemFiles(item: {
   patches?: { storagePath: string }[];
   saves?: { storagePath: string }[];
 }) {
-  if (item.romFile) {
+  if (item.romFile && !isLibraryPath(item.romFile.storagePath)) {
     safeUnlink(resolveFromData(item.romFile.storagePath));
   }
 
@@ -110,11 +155,15 @@ export function deleteItemFiles(item: {
   }
 
   for (const patch of item.patches ?? []) {
-    safeUnlink(resolveFromData(patch.storagePath));
+    if (!isLibraryPath(patch.storagePath)) {
+      safeUnlink(resolveFromData(patch.storagePath));
+    }
   }
 
   for (const save of item.saves ?? []) {
-    safeUnlink(resolveFromData(save.storagePath));
+    if (!isLibraryPath(save.storagePath)) {
+      safeUnlink(resolveFromData(save.storagePath));
+    }
   }
 
   safeRmDir(join(paths.media, String(item.id)));
