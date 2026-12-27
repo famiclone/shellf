@@ -1,0 +1,349 @@
+import { eq } from "drizzle-orm";
+import { Hono } from "hono";
+import { z } from "zod";
+import {
+  GAME_CONDITIONS,
+  canonicalizeGameTitle,
+  normalizeCatalogId,
+  normalizeTagNames,
+  parseQuickAddInput,
+  REGIONS,
+  type QuickAddLookupResultItem,
+} from "@shellf/shared";
+import { db } from "../../db";
+import { groups, items, kinds, scrapedMetadata } from "../../db/schema";
+import { lookupFamiWikiByCode } from "../../lib/famiwiki";
+import {
+  isScreenScraperConfigured,
+  lookupBySerial,
+  lookupByTitle,
+} from "../../lib/screenscraper";
+import { syncItemTags } from "../../lib/tags";
+
+const quickLookupSchema = z.object({
+  raw: z.string().min(1),
+  defaultCondition: z.enum(GAME_CONDITIONS).default("cib"),
+});
+
+const quickAddBatchSchema = z.object({
+  isOwned: z.boolean().default(true),
+  items: z
+    .array(
+      z.object({
+        code: z.string().min(1),
+        title: z.string().min(1),
+        groupId: z.number().int().positive(),
+        region: z.enum(REGIONS).nullable().optional(),
+        condition: z.enum(GAME_CONDITIONS).default("cib"),
+        releaseDate: z.string().nullable().optional(),
+        description: z.string().nullable().optional(),
+        genres: z.array(z.string()).optional(),
+        coverUrl: z.string().nullable().optional(),
+      }),
+    )
+    .min(1),
+});
+
+const quickLookupByTitleSchema = z.object({
+  code: z.string().min(1),
+  codeType: z.enum(["serial", "barcode"]).default("serial"),
+  title: z.string().min(1),
+  groupId: z.number().int().positive().nullable().optional(),
+  groupSlug: z.string().nullable().optional(),
+  region: z.enum(REGIONS).nullable().optional(),
+  condition: z.enum(GAME_CONDITIONS).default("cib"),
+});
+
+export const quickAddRoutes = new Hono();
+
+quickAddRoutes.post("/quick-lookup", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = quickLookupSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.flatten() }, 400);
+  }
+
+  const entries = parseQuickAddInput(parsed.data.raw, parsed.data.defaultCondition);
+  if (entries.length === 0) {
+    return c.json({ items: [] });
+  }
+
+  const allGroups = await db.select().from(groups);
+  const groupBySlug = new Map(allGroups.map((g) => [g.slug.toLowerCase(), g]));
+
+  const existingRows = await db
+    .select({
+      id: items.id,
+      title: items.title,
+      catalogId: items.catalogId,
+      groupId: items.groupId,
+      region: items.region,
+      condition: items.condition,
+    })
+    .from(items);
+
+  const existingByCatalog = new Map<string, (typeof existingRows)[number]>();
+  for (const row of existingRows) {
+    const norm = normalizeCatalogId(row.catalogId);
+    if (norm) existingByCatalog.set(norm.toUpperCase(), row);
+  }
+
+  const groupById = new Map(allGroups.map((g) => [g.id, g]));
+  const ssReady = await isScreenScraperConfigured();
+
+  const results: QuickAddLookupResultItem[] = [];
+
+  for (const entry of entries) {
+    const normCode = normalizeCatalogId(entry.code)?.toUpperCase() ?? entry.code;
+    const dup = existingByCatalog.get(normCode);
+    if (dup) {
+      const grp = groupById.get(dup.groupId);
+      results.push({
+        code: entry.code,
+        codeType: entry.codeType,
+        status: "duplicate",
+        condition: (dup.condition as QuickAddLookupResultItem["condition"]) ?? entry.condition,
+        title: dup.title,
+        groupId: dup.groupId,
+        groupSlug: grp?.slug ?? null,
+        groupName: grp?.name ?? null,
+        region: (dup.region as QuickAddLookupResultItem["region"]) ?? entry.region,
+        releaseDate: null,
+        description: null,
+        genres: [],
+        coverUrl: null,
+        existingItemId: dup.id,
+        error: "Already in collection",
+      });
+      continue;
+    }
+
+    const matchedGroup = entry.groupSlug
+      ? (groupBySlug.get(entry.groupSlug.toLowerCase()) ?? null)
+      : null;
+
+    const isFamiWikiCandidate =
+      entry.codeType === "serial" &&
+      (entry.code.startsWith("HVC-") ||
+        entry.code.startsWith("NES-") ||
+        matchedGroup?.slug === "famicom" ||
+        matchedGroup?.slug === "nes");
+
+    try {
+      let wikiHit = isFamiWikiCandidate ? await lookupFamiWikiByCode(entry.code) : null;
+      let ssHit = null;
+
+      if (ssReady) {
+        if (wikiHit) {
+          ssHit = await lookupByTitle({
+            title: wikiHit.title,
+            systemShortName: matchedGroup?.slug ?? entry.groupSlug ?? undefined,
+            region: entry.region ?? undefined,
+          }).catch(() => null);
+        } else {
+          ssHit = await lookupBySerial({
+            serial: entry.code,
+            systemShortName: matchedGroup?.slug ?? entry.groupSlug ?? undefined,
+            region: entry.region ?? undefined,
+          });
+          if (!ssHit && (matchedGroup?.slug || entry.groupSlug)) {
+            ssHit = await lookupBySerial({
+              serial: entry.code,
+              region: entry.region ?? undefined,
+            });
+          }
+        }
+      }
+
+      if (!ssHit && !wikiHit && !isFamiWikiCandidate && entry.codeType === "serial") {
+        wikiHit = await lookupFamiWikiByCode(entry.code);
+      }
+
+      if (!ssHit && !wikiHit) {
+        results.push({
+          code: entry.code,
+          codeType: entry.codeType,
+          status: "not_found",
+          condition: entry.condition,
+          title: null,
+          groupId: matchedGroup?.id ?? null,
+          groupSlug: matchedGroup?.slug ?? entry.groupSlug,
+          groupName: matchedGroup?.name ?? null,
+          region: entry.region,
+          releaseDate: null,
+          description: null,
+          genres: [],
+          coverUrl: null,
+          existingItemId: null,
+          error: !ssReady
+            ? "ScreenScraper not configured"
+            : entry.codeType === "barcode"
+              ? "Barcode not found in ScreenScraper"
+              : "No match in FamiWiki or ScreenScraper",
+        });
+        continue;
+      }
+
+      const wantsCartArt =
+        entry.condition === "cart_only" || entry.condition === "loose";
+      const selectedCoverUrl = wantsCartArt
+        ? (ssHit?.media?.support2D ??
+          wikiHit?.cartridgeUrl ??
+          ssHit?.coverUrl ??
+          wikiHit?.coverUrl ??
+          null)
+        : (ssHit?.coverUrl ??
+          wikiHit?.coverUrl ??
+          ssHit?.media?.support2D ??
+          wikiHit?.cartridgeUrl ??
+          null);
+
+      results.push({
+        code: entry.code,
+        codeType: entry.codeType,
+        status: "ready",
+        condition: entry.condition,
+        title: ssHit?.title ?? wikiHit!.title,
+        groupId: matchedGroup?.id ?? null,
+        groupSlug: matchedGroup?.slug ?? entry.groupSlug,
+        groupName: matchedGroup?.name ?? null,
+        region: entry.region,
+        releaseDate: ssHit?.releaseDate ?? wikiHit?.releaseDate ?? null,
+        description: ssHit?.description ?? (wikiHit?.japaneseName ? `${wikiHit.japaneseName}${wikiHit.altName ? ` · ${wikiHit.altName}` : ""}` : null),
+        genres: ssHit?.genres ?? [],
+        coverUrl: selectedCoverUrl,
+        existingItemId: null,
+        error: null,
+      });
+    } catch (err) {
+      results.push({
+        code: entry.code,
+        codeType: entry.codeType,
+        status: "not_found",
+        condition: entry.condition,
+        title: null,
+        groupId: matchedGroup?.id ?? null,
+        groupSlug: matchedGroup?.slug ?? entry.groupSlug,
+        groupName: matchedGroup?.name ?? null,
+        region: entry.region,
+        releaseDate: null,
+        description: null,
+        genres: [],
+        coverUrl: null,
+        existingItemId: null,
+        error: err instanceof Error ? err.message : "Lookup failed",
+      });
+    }
+  }
+
+  return c.json({ items: results });
+});
+
+quickAddRoutes.post("/quick-lookup-title", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = quickLookupByTitleSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.flatten() }, 400);
+  }
+
+  const allGroups = await db.select().from(groups);
+  const matchedGroup = parsed.data.groupId
+    ? (allGroups.find((g) => g.id === parsed.data.groupId) ?? null)
+    : parsed.data.groupSlug
+      ? (allGroups.find((g) => g.slug.toLowerCase() === parsed.data.groupSlug!.toLowerCase()) ?? null)
+      : null;
+
+  try {
+    const hit = await lookupByTitle({
+      title: parsed.data.title.trim(),
+      systemShortName: matchedGroup?.slug ?? parsed.data.groupSlug ?? undefined,
+      region: parsed.data.region ?? undefined,
+    });
+    if (!hit) {
+      return c.json({ error: "No ScreenScraper match for this title" }, 404);
+    }
+
+    const item: QuickAddLookupResultItem = {
+      code: parsed.data.code,
+      codeType: parsed.data.codeType,
+      status: "ready",
+      condition: parsed.data.condition,
+      title: hit.title,
+      groupId: matchedGroup?.id ?? null,
+      groupSlug: matchedGroup?.slug ?? parsed.data.groupSlug ?? null,
+      groupName: matchedGroup?.name ?? null,
+      region: parsed.data.region ?? null,
+      releaseDate: hit.releaseDate ?? null,
+      description: hit.description ?? null,
+      genres: hit.genres ?? [],
+      coverUrl: hit.coverUrl ?? null,
+      existingItemId: null,
+      error: null,
+    };
+    return c.json({ item });
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : "Lookup failed" },
+      502,
+    );
+  }
+});
+
+quickAddRoutes.post("/quick-add", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = quickAddBatchSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.flatten() }, 400);
+  }
+
+  const allGroups = await db.select().from(groups);
+  const groupById = new Map(allGroups.map((g) => [g.id, g]));
+  const [gameKind] = await db.select().from(kinds).where(eq(kinds.slug, "game"));
+  const fallbackKindId = gameKind?.id ?? 1;
+
+  const created: Array<{ id: number; title: string; catalogId: string | null }> = [];
+
+  for (const entry of parsed.data.items) {
+    const grp = groupById.get(entry.groupId);
+    if (!grp) continue;
+
+    const [inserted] = await db
+      .insert(items)
+      .values({
+        kindId: grp.kindId ?? fallbackKindId,
+        groupId: grp.id,
+        title: entry.title.trim(),
+        canonicalTitle: canonicalizeGameTitle(entry.title),
+        region: entry.region ?? null,
+        condition: entry.condition,
+        isOwned: parsed.data.isOwned,
+        isPirate: false,
+        catalogId: normalizeCatalogId(entry.code),
+      })
+      .returning({
+        id: items.id,
+        title: items.title,
+        catalogId: items.catalogId,
+      });
+
+    if (!inserted) continue;
+
+    if (entry.description || entry.releaseDate || entry.coverUrl) {
+      await db.insert(scrapedMetadata).values({
+        itemId: inserted.id,
+        title: entry.title.trim(),
+        description: entry.description ?? null,
+        releaseDate: entry.releaseDate ?? null,
+        coverUrl: entry.coverUrl ?? null,
+      });
+    }
+
+    if (entry.genres?.length) {
+      await syncItemTags(inserted.id, normalizeTagNames(entry.genres));
+    }
+
+    created.push(inserted);
+  }
+
+  return c.json({ created: created.length, items: created }, 201);
+});

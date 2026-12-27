@@ -6,6 +6,7 @@
     "strict": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
+    "types": ["bun-types"],
     "declaration": true,
     "outDir": "dist"
   },

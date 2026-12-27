@@ -3,18 +3,24 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { runMigrations } from "./db";
 import { startRomLibraryWatcher } from "./lib/rom-library";
+import { startScrapeQueueWorker } from "./lib/scrape-queue";
 import { ensureDataDirs } from "./lib/storage";
 import { groupRoutes } from "./routes/groups";
+import { importQueueRoutes } from "./routes/import-queue";
 import { itemRoutes } from "./routes/items";
+import { bulkImportRoutes } from "./routes/items/bulk-import";
 import { kindRoutes } from "./routes/kinds";
 import { settingsRoutes } from "./routes/settings";
 import { tagRoutes } from "./routes/tags";
 
 ensureDataDirs();
 runMigrations();
-startRomLibraryWatcher();
+if (process.env.NODE_ENV !== "test") {
+  startRomLibraryWatcher();
+  void startScrapeQueueWorker();
+}
 
-const app = new Hono();
+export const app = new Hono();
 
 app.use("*", logger());
 app.use(
@@ -31,6 +37,8 @@ app.route("/api/kinds", kindRoutes);
 app.route("/api/groups", groupRoutes);
 app.route("/api/tags", tagRoutes);
 app.route("/api/items", itemRoutes);
+app.route("/api/roms/bulk", bulkImportRoutes);
+app.route("/api/import-queue", importQueueRoutes);
 app.route("/api/settings", settingsRoutes);
 
 /** @deprecated Prefer /api/groups */
@@ -39,7 +47,9 @@ app.route("/api/platforms", groupRoutes);
 app.route("/api/games", itemRoutes);
 
 const port = Number(process.env.PORT ?? 3100);
-console.log(`Shellf API running on http://localhost:${port}`);
+if (process.env.NODE_ENV !== "test") {
+  console.log(`Shellf API running on http://localhost:${port}`);
+}
 
 export default {
   port,

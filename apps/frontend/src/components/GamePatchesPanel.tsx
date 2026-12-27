@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import {
-  LuCheck,
-  LuDownload,
-  LuPlus,
-  LuTrash2,
-} from "react-icons/lu";
+  CheckIcon,
+  DownloadSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from "@phosphor-icons/react";
 import type { Patch } from "@shellf/shared";
 import { api } from "../lib/api";
 import { useI18n } from "../lib/i18n";
@@ -48,7 +48,7 @@ export function GamePatchesPanel({
           className="btn-secondary with-icon"
           onClick={() => patchInputRef.current?.click()}
         >
-          <LuPlus aria-hidden />
+          <PlusIcon aria-hidden />
           {t("game.addPatch")}
         </button>
         <input
@@ -89,7 +89,7 @@ export function GamePatchesPanel({
                     )
                   }
                 >
-                  <LuCheck aria-hidden />
+                  <CheckIcon aria-hidden />
                   {t("game.select")}
                 </button>
                 <a
@@ -100,7 +100,7 @@ export function GamePatchesPanel({
                     fontSize: "0.8rem",
                   }}
                 >
-                  <LuDownload aria-hidden />
+                  <DownloadSimpleIcon aria-hidden />
                   {t("common.download")}
                 </a>
                 <button
@@ -108,7 +108,7 @@ export function GamePatchesPanel({
                   style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
                   onClick={() => deletePatchMutation.mutate(patch.id)}
                 >
-                  <LuTrash2 aria-hidden />
+                  <TrashIcon aria-hidden />
                   {t("common.delete")}
                 </button>
               </div>

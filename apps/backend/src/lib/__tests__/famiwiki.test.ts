@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import {
+  extractInfoboxCodes,
+  parseFamiWikiInfobox,
+} from "../famiwiki";
+
+const SAMPLE_WIKITEXT = `{{Infobox-new
+| name             = ''4 Nin Uchi Mahjong''
+| title            = ''4 Nin Uchi Mahjong''
+| japanese-name    = 4人打ち麻雀
+| alt-name         = ''4 Player Mahjong''
+| background-color = 4EDC9A
+| text-color       = 000
+| image            = <tabber>
+|-| FC =
+{{#tag:tabber
+| Box Art = [[File:4 Nin Uchi Mahjong FC Box Art.png|300px]]
+{{!}}-{{!}} Cartridge = [[File:4 Nin Uchi Mahjong FC Cartridge.png|300px]]
+}}
+</tabber>
+| developer        = [[Hudson Soft]]
+| publisher        = [[Nintendo]]
+| price            = {{yen|4500|November 1984}}
+| product-code     = {{icons|FC Media|HVC-FJ}}
+| language         = {{languages|jp=1}}
+| genre            = {{genres|tab=1}}
+| mode             = {{modes|player=1}}
+| release          = '''[[Family Computer]]''':<br>{{flag|Japan|November 2, 1984}}
+}}`;
+
+describe("parseFamiWikiInfobox", () => {
+  test("extracts title, Japanese name, codes, developer, publisher, release, and box art", () => {
+    const parsed = parseFamiWikiInfobox(SAMPLE_WIKITEXT);
+    expect(parsed.title).toBe("4 Nin Uchi Mahjong");
+    expect(parsed.japaneseName).toBe("4人打ち麻雀");
+    expect(parsed.altName).toBe("4 Player Mahjong");
+    expect(parsed.developer).toBe("Hudson Soft");
+    expect(parsed.publisher).toBe("Nintendo");
+    expect(parsed.releaseDate).toBe("November 2, 1984");
+    expect(parsed.boxArtFile).toBe("File:4 Nin Uchi Mahjong FC Box Art.png");
+    expect(parsed.cartridgeFile).toBe("File:4 Nin Uchi Mahjong FC Cartridge.png");
+    expect(parsed.codes).toContain("HVC-FJ");
+  });
+
+  test("extractInfoboxCodes matches exact serial codes and ignores unrelated pages", () => {
+    expect(extractInfoboxCodes(SAMPLE_WIKITEXT)).toEqual(["HVC-FJ"]);
+    expect(extractInfoboxCodes("{{Infobox-new | product-code = {{icons|FC Media|HVC-BA}} }}")).toEqual([
+      "HVC-BA",
+    ]);
+  });
+});

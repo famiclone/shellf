@@ -449,7 +449,10 @@ export async function runRomLibraryScan(): Promise<RomLibraryScanResult> {
               title,
               groupId,
               kindId,
+              isOwned: false,
               region,
+              currency: null,
+              condition: null,
               isPirate: false,
               updatedAt: now,
             })

@@ -2,13 +2,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  LuCloudDownload,
-  LuDownload,
-  LuPlus,
-  LuRefreshCw,
-  LuTrash2,
-  LuUpload,
-} from "react-icons/lu";
+  ArrowsClockwiseIcon,
+  CloudArrowDownIcon,
+  DownloadSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  UploadSimpleIcon,
+} from "@phosphor-icons/react";
 import type { Game, Item, MediaType } from "@shellf/shared";
 import { getBoxArtAspectRatio, kindHasFeature } from "@shellf/shared";
 import { api, getItemCover } from "../lib/api";
@@ -229,7 +229,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                 disabled={isBusy}
                 onClick={confirmPending}
               >
-                <LuTrash2 aria-hidden />
+                <TrashIcon aria-hidden />
                 {t("common.delete")}
               </button>
             </div>
@@ -299,7 +299,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                     })
                   }
                 >
-                  <LuTrash2 aria-hidden />
+                  <TrashIcon aria-hidden />
                   {t("common.delete")}
                 </button>
               </div>
@@ -313,7 +313,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                 disabled={isBusy}
                 onClick={() => boxInputRef.current?.click()}
               >
-                <LuUpload aria-hidden />
+                <UploadSimpleIcon aria-hidden />
                 {t("common.upload")}
               </button>
             </div>
@@ -334,7 +334,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                   href={api.getRomDownloadUrl(gameId)}
                   className="btn-secondary with-icon"
                 >
-                  <LuDownload aria-hidden />
+                  <DownloadSimpleIcon aria-hidden />
                   {t("common.download")}
                 </a>
                 {showScrape && (
@@ -344,7 +344,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                   disabled={isBusy}
                   onClick={() => scrapeMutation.mutate()}
                 >
-                  <LuCloudDownload aria-hidden />
+                  <CloudArrowDownIcon aria-hidden />
                   {scrapeMutation.isPending
                     ? t("game.syncing")
                     : t("assets.screenscraper")}
@@ -356,7 +356,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                   disabled={isBusy}
                   onClick={() => romInputRef.current?.click()}
                 >
-                  <LuRefreshCw aria-hidden />
+                  <ArrowsClockwiseIcon aria-hidden />
                   {t("common.replace")}
                 </button>
                 <button
@@ -365,7 +365,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                   disabled={isBusy}
                   onClick={() => setPending({ kind: "rom-delete" })}
                 >
-                  <LuTrash2 aria-hidden />
+                  <TrashIcon aria-hidden />
                   {t("common.delete")}
                 </button>
               </div>
@@ -380,17 +380,17 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                   disabled={isBusy}
                   onClick={() => romInputRef.current?.click()}
                 >
-                  <LuUpload aria-hidden />
+                  <UploadSimpleIcon aria-hidden />
                   {t("common.upload")}
                 </button>
-                {showScrape && game.catalogId && (
+                {showScrape && (
                   <button
                     type="button"
                     className="btn-secondary with-icon"
                     disabled={isBusy}
                     onClick={() => scrapeMutation.mutate()}
                   >
-                    <LuCloudDownload aria-hidden />
+                    <CloudArrowDownIcon aria-hidden />
                     {scrapeMutation.isPending
                       ? t("game.syncing")
                       : t("assets.screenscraper")}
@@ -448,7 +448,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                             inputRef.current?.click();
                           }}
                         >
-                          <LuRefreshCw aria-hidden />
+                          <ArrowsClockwiseIcon aria-hidden />
                           {t("common.replace")}
                         </button>
                         <button
@@ -463,7 +463,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                             })
                           }
                         >
-                          <LuTrash2 aria-hidden />
+                          <TrashIcon aria-hidden />
                           {t("common.delete")}
                         </button>
                       </div>
@@ -483,9 +483,9 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                   onClick={() => inputRef.current?.click()}
                 >
                   {assets.length === 0 ? (
-                    <LuUpload aria-hidden />
+                    <UploadSimpleIcon aria-hidden />
                   ) : (
-                    <LuPlus aria-hidden />
+                    <PlusIcon aria-hidden />
                   )}
                   {assets.length === 0 ? t("common.upload") : t("common.add")}
                 </button>
@@ -542,7 +542,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                         })
                       }
                     >
-                      <LuTrash2 aria-hidden />
+                      <TrashIcon aria-hidden />
                       {t("common.delete")}
                     </button>
                   </div>
@@ -560,7 +560,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
             disabled={isBusy}
             onClick={() => patchInputRef.current?.click()}
           >
-            <LuPlus aria-hidden />
+            <PlusIcon aria-hidden />
             {t("assets.addPatch")}
           </button>
           <input
@@ -595,7 +595,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                       href={api.getSaveDownloadUrl(gameId, save.id)}
                       className="btn-secondary with-icon"
                     >
-                      <LuDownload aria-hidden />
+                      <DownloadSimpleIcon aria-hidden />
                       {t("common.download")}
                     </a>
                     <button
@@ -610,7 +610,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                         })
                       }
                     >
-                      <LuTrash2 aria-hidden />
+                      <TrashIcon aria-hidden />
                       {t("common.delete")}
                     </button>
                   </div>
@@ -628,7 +628,7 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
             disabled={isBusy}
             onClick={() => saveInputRef.current?.click()}
           >
-            <LuPlus aria-hidden />
+            <PlusIcon aria-hidden />
             {t("assets.addSave")}
           </button>
           <input

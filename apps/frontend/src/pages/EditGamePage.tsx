@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { LuArrowLeft, LuPlus, LuSave, LuX } from "react-icons/lu";
+import {
+  ArrowLeftIcon,
+  FloppyDiskIcon,
+  PlusIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   GAME_CONDITIONS,
@@ -24,9 +29,10 @@ export function EditGamePage() {
   const { t } = useI18n();
 
   const [title, setTitle] = useState("");
+  const [isOwned, setIsOwned] = useState(false);
   const [region, setRegion] = useState<Region | "">("");
   const [purchasePrice, setPurchasePrice] = useState("");
-  const [currency, setCurrency] = useState("UAH");
+  const [currency, setCurrency] = useState("");
   const [condition, setCondition] = useState<GameCondition | "">("");
   const [isPirate, setIsPirate] = useState(false);
   const [notes, setNotes] = useState("");
@@ -50,13 +56,14 @@ export function EditGamePage() {
   useEffect(() => {
     if (!game) return;
     setTitle(game.title);
+    setIsOwned(Boolean(game.isOwned));
     setRegion(
       game.region
         ? ((LEGACY_REGION_MAP[game.region] ?? game.region) as Region | "")
         : "",
     );
     setPurchasePrice(game.purchasePrice != null ? String(game.purchasePrice) : "");
-    setCurrency(game.currency ?? "UAH");
+    setCurrency(game.currency ?? "");
     setCondition(game.condition ?? "");
     setIsPirate(Boolean(game.isPirate));
     setNotes(game.notes ?? "");
@@ -66,23 +73,31 @@ export function EditGamePage() {
   }, [game]);
 
   const updateMutation = useMutation({
-    mutationFn: () =>
-      api.updateItem(gameId, {
+    mutationFn: () => {
+      const wishlist = isWishlistKind(game?.kind);
+      return api.updateItem(gameId, {
         title,
+        isOwned: wishlist ? false : isOwned,
         region: region || null,
-        purchasePrice: purchasePrice ? Number(purchasePrice) : null,
-        currency,
-        condition: condition || null,
-        isPirate,
-        notes: notes || null,
-        catalogId: catalogId.trim() || null,
+        ...(isOwned || wishlist
+          ? {
+              purchasePrice: purchasePrice ? Number(purchasePrice) : null,
+              currency: currency || "UAH",
+              condition: condition || null,
+              isPirate: wishlist ? false : isPirate,
+              notes: notes || null,
+              catalogId: catalogId.trim() || null,
+            }
+          : {}),
         description: description.trim() ? description.trim() : null,
         tags: normalizeTagNames(tagNames),
-      }),
+      });
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["item", gameId] });
       queryClient.invalidateQueries({ queryKey: ["items"] });
       queryClient.invalidateQueries({ queryKey: ["tags"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       navigate(`/items/${gameId}`);
     },
     onError: (err) => setError((err as Error).message),
@@ -136,7 +151,7 @@ export function EditGamePage() {
     <div>
       <header className="page-header">
         <Link to={`/items/${gameId}`} className="with-icon" style={{ fontSize: "0.875rem" }}>
-          <LuArrowLeft aria-hidden />
+          <ArrowLeftIcon aria-hidden />
           {game.title}
         </Link>
         <h1>{t("editGame.title")}</h1>
@@ -153,19 +168,6 @@ export function EditGamePage() {
             <input value={game.group?.name ?? ""} disabled />
           </div>
           <div className="form-group">
-            <label>{t("editGame.catalogId")}</label>
-            <input
-              value={catalogId}
-              onChange={(e) => setCatalogId(e.target.value)}
-              placeholder={t("editGame.catalogIdPlaceholder")}
-              spellCheck={false}
-              autoCapitalize="characters"
-            />
-            <p className="settings-hint" style={{ marginTop: "0.35rem" }}>
-              {t("editGame.catalogIdHint")}
-            </p>
-          </div>
-          <div className="form-group">
             <label>{t("editGame.region")}</label>
             <select value={region} onChange={(e) => setRegion(e.target.value as Region | "")}>
               <option value="">{t("common.notSpecified")}</option>
@@ -176,52 +178,86 @@ export function EditGamePage() {
               ))}
             </select>
           </div>
-          <div className="form-group">
-            <label>{isWishlist ? t("editGame.targetPrice") : t("editGame.purchasePrice")}</label>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <input
-                type="number"
-                value={purchasePrice}
-                onChange={(e) => setPurchasePrice(e.target.value)}
-                style={{ flex: 1 }}
-              />
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-                style={{ width: 80 }}
-              >
-                <option value="UAH">UAH</option>
-                <option value="USD">USD</option>
-                <option value="EUR">EUR</option>
-                <option value="JPY">JPY</option>
-              </select>
-            </div>
-          </div>
-          <div className="form-group">
-            <label>{t("editGame.condition")}</label>
-            <select
-              value={condition}
-              onChange={(e) => setCondition(e.target.value as GameCondition | "")}
-            >
-              <option value="">{t("common.notSpecified")}</option>
-              {GAME_CONDITIONS.map((value) => (
-                <option key={value} value={value}>
-                  {t(`condition.${value}` as MessageKey)}
-                </option>
-              ))}
-            </select>
-          </div>
           {!isWishlist && (
             <div className="form-group">
               <label className="checkbox-label">
                 <input
                   type="checkbox"
-                  checked={isPirate}
-                  onChange={(e) => setIsPirate(e.target.checked)}
+                  checked={isOwned}
+                  onChange={(e) => {
+                    setIsOwned(e.target.checked);
+                    if (e.target.checked && !currency) setCurrency("UAH");
+                  }}
                 />
-                {t("editGame.isPirate")}
+                {t("editGame.isOwned")}
               </label>
             </div>
+          )}
+          {(isOwned || isWishlist) && (
+            <>
+              <div className="form-group">
+                <label>{t("editGame.catalogId")}</label>
+                <input
+                  value={catalogId}
+                  onChange={(e) => setCatalogId(e.target.value)}
+                  placeholder={t("editGame.catalogIdPlaceholder")}
+                  spellCheck={false}
+                  autoCapitalize="characters"
+                />
+                <p className="settings-hint" style={{ marginTop: "0.35rem" }}>
+                  {t("editGame.catalogIdHint")}
+                </p>
+              </div>
+              <div className="form-group">
+                <label>
+                  {isWishlist ? t("editGame.targetPrice") : t("editGame.purchasePrice")}
+                </label>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <input
+                    type="number"
+                    value={purchasePrice}
+                    onChange={(e) => setPurchasePrice(e.target.value)}
+                    style={{ flex: 1 }}
+                  />
+                  <select
+                    value={currency || "UAH"}
+                    onChange={(e) => setCurrency(e.target.value)}
+                    style={{ width: 80 }}
+                  >
+                    <option value="UAH">UAH</option>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="JPY">JPY</option>
+                  </select>
+                </div>
+              </div>
+              <div className="form-group">
+                <label>{t("editGame.condition")}</label>
+                <select
+                  value={condition}
+                  onChange={(e) => setCondition(e.target.value as GameCondition | "")}
+                >
+                  <option value="">{t("common.notSpecified")}</option>
+                  {GAME_CONDITIONS.map((value) => (
+                    <option key={value} value={value}>
+                      {t(`condition.${value}` as MessageKey)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {!isWishlist && (
+                <div className="form-group">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={isPirate}
+                      onChange={(e) => setIsPirate(e.target.checked)}
+                    />
+                    {t("editGame.isPirate")}
+                  </label>
+                </div>
+              )}
+            </>
           )}
           <div className="form-group">
             <label>{t("editGame.tags")}</label>
@@ -260,7 +296,7 @@ export function EditGamePage() {
                       onClick={() => toggleTag(tag)}
                     >
                       {tag}
-                      <LuX aria-hidden />
+                      <XIcon aria-hidden />
                     </button>
                   ))}
               </div>
@@ -283,7 +319,7 @@ export function EditGamePage() {
                 onClick={addCustomTag}
                 disabled={!customTag.trim()}
               >
-                <LuPlus aria-hidden />
+                <PlusIcon aria-hidden />
                 {t("common.add")}
               </button>
             </div>
@@ -297,13 +333,15 @@ export function EditGamePage() {
               placeholder={t("editGame.descriptionHint")}
             />
           </div>
-          <div className="form-group">
-            <label>{t("editGame.notes")}</label>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
-          </div>
+          {(isOwned || isWishlist) && (
+            <div className="form-group">
+              <label>{t("editGame.notes")}</label>
+              <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
+            </div>
+          )}
           <div className="actions">
             <button className="btn-primary with-icon" type="submit" disabled={updateMutation.isPending}>
-              <LuSave aria-hidden />
+              <FloppyDiskIcon aria-hidden />
               {updateMutation.isPending ? t("common.saving") : t("common.save")}
             </button>
             <Link to={`/items/${gameId}`} className="btn-secondary">

@@ -1,4 +1,5 @@
 import type {
+  BulkImportResponse,
   CreateGroupInput,
   CreateItemInput,
   CreateKindInput,
@@ -6,10 +7,16 @@ import type {
   DashboardStats,
   Game,
   Group,
+  ImportQueueStatusResponse,
   Item,
   Kind,
+  MediaSource,
   Platform,
   PublicAppSettings,
+  QuickAddLookupResultItem,
+  GameCondition,
+  Region,
+  ResolveImportJobInput,
   Tag,
   ScrapePreviewInput,
   ScrapePreviewResult,
@@ -17,6 +24,7 @@ import type {
   UpdateAppSettingsInput,
   UpdateGroupInput,
   UpdateItemInput,
+  UploadRomTask,
 } from "@shellf/shared";
 
 const API_BASE = "/api";
@@ -96,6 +104,7 @@ export const api = {
     search?: string;
     tag?: string;
     tagId?: number;
+    isOwned?: boolean;
   }) => {
     const q = new URLSearchParams();
     const groupId = params?.groupId ?? params?.platformId;
@@ -103,6 +112,7 @@ export const api = {
     if (params?.search) q.set("search", params.search);
     if (params?.tag) q.set("tag", params.tag);
     if (params?.tagId) q.set("tagId", String(params.tagId));
+    if (params?.isOwned !== undefined) q.set("isOwned", String(params.isOwned));
     const qs = q.toString();
     return request<Item[]>(`/items${qs ? `?${qs}` : ""}`);
   },
@@ -128,10 +138,17 @@ export const api = {
     fd.append("file", file);
     return request<Item>(`/items/${id}/rom`, { method: "POST", body: fd });
   },
-  uploadMedia: (id: number, file: File, type: string, replace?: boolean) => {
+  uploadMedia: (
+    id: number,
+    file: File,
+    type: string,
+    replace?: boolean,
+    source?: MediaSource,
+  ) => {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("type", type);
+    if (source) fd.append("source", source);
     const qs = replace ? "?replace=true" : "";
     return request<unknown>(`/items/${id}/media${qs}`, { method: "POST", body: fd });
   },
@@ -203,6 +220,79 @@ export const api = {
   syncItemPrices: (id: number) =>
     request<Item>(`/items/${id}/prices/sync`, { method: "POST" }),
 
+  bulkImportRoms: (tasks: UploadRomTask[]) => {
+    const fd = new FormData();
+    const metadata = tasks.map((t) => ({
+      groupId: t.groupId,
+      relativePath: t.relativePath,
+    }));
+    for (const task of tasks) {
+      fd.append("files", task.file);
+    }
+    fd.append("metadata", JSON.stringify(metadata));
+    return request<BulkImportResponse>("/items/bulk-import", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  getImportQueueStatus: () =>
+    request<ImportQueueStatusResponse>("/import-queue/status"),
+  resolveImportJob: (jobId: number, data: ResolveImportJobInput) =>
+    request<{ ok: boolean; action: string; mergedIntoItemId?: number }>(
+      `/import-queue/${jobId}/resolve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      },
+    ),
+  clearCompletedImportJobs: () =>
+    request<{ ok: boolean; deleted: number }>("/import-queue/clear-completed", {
+      method: "POST",
+    }),
+  quickLookupCodes: (data: { raw: string; defaultCondition: GameCondition }) =>
+    request<{ items: QuickAddLookupResultItem[] }>("/items/quick-lookup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }),
+  quickLookupByTitle: (data: {
+    code: string;
+    codeType: "serial" | "barcode";
+    title: string;
+    groupId?: number | null;
+    groupSlug?: string | null;
+    region?: Region | null;
+    condition: GameCondition;
+  }) =>
+    request<{ item: QuickAddLookupResultItem }>("/items/quick-lookup-title", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }),
+  quickAddItems: (data: {
+    isOwned: boolean;
+    items: Array<{
+      code: string;
+      title: string;
+      groupId: number;
+      region?: Region | null;
+      condition: GameCondition;
+      releaseDate?: string | null;
+      description?: string | null;
+      genres?: string[];
+      coverUrl?: string | null;
+    }>;
+  }) =>
+    request<{
+      created: number;
+      items: Array<{ id: number; title: string; catalogId: string | null }>;
+    }>("/items/quick-add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }),
+
   /** @deprecated Use getGroups */
   getPlatforms: () => api.getGroups() as Promise<Platform[]>,
   /** @deprecated Use getGroup */
@@ -225,6 +315,13 @@ export const api = {
 };
 
 export function getItemCover(item: Item | Game): string | null {
+  const scrapedBox = item.mediaAssets?.find(
+    (m) => m.type === "box" && m.source === "scraped",
+  );
+  if (scrapedBox) return api.getMediaUrl(item.id, scrapedBox.id);
+  if (!item.isOwned && item.scrapedMetadata?.coverUrl) {
+    return item.scrapedMetadata.coverUrl;
+  }
   const box = item.mediaAssets?.find((m) => m.type === "box");
   if (box) return api.getMediaUrl(item.id, box.id);
   if (item.scrapedMetadata?.coverUrl) return item.scrapedMetadata.coverUrl;

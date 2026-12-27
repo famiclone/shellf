@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { LuLayoutGrid, LuList, LuPlus } from "react-icons/lu";
+import {
+  FolderSimplePlusIcon,
+  ListBulletsIcon,
+  PlusIcon,
+  SquaresFourIcon,
+} from "@phosphor-icons/react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   getBoxArtAspectRatio,
@@ -12,10 +17,12 @@ import {
 } from "@shellf/shared";
 import { api, getItemCover, getItemTagList } from "../lib/api";
 import { BoxArtImage } from "../components/BoxArtImage";
+import { useBulkImport } from "../components/BulkImportProvider";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { useI18n, type MessageKey } from "../lib/i18n";
 
 type ItemsView = "grid" | "list";
+export type OwnershipFilter = "all" | "owned" | "digital";
 
 const VIEW_STORAGE_KEY = "shellf:items-view";
 const GROUP_PREVIEW_LIMIT = 30;
@@ -26,6 +33,61 @@ function readStoredView(): ItemsView {
   } catch {
     return "grid";
   }
+}
+
+export function parseOwnershipParam(raw: string | null): OwnershipFilter {
+  if (raw === "true" || raw === "1") return "owned";
+  if (raw === "false" || raw === "0") return "digital";
+  return "all";
+}
+
+export function ownershipToQueryBoolean(
+  filter: OwnershipFilter,
+): boolean | undefined {
+  if (filter === "owned") return true;
+  if (filter === "digital") return false;
+  return undefined;
+}
+
+export function OwnershipFilterTabs({
+  value,
+  onChange,
+}: {
+  value: OwnershipFilter;
+  onChange: (next: OwnershipFilter) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="ownership-filter-tabs" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === "all"}
+        className={`genre-chip ${value === "all" ? "active" : ""}`}
+        onClick={() => onChange("all")}
+      >
+        {t("items.filterAll")}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === "owned"}
+        className={`genre-chip ${value === "owned" ? "active" : ""}`}
+        onClick={() => onChange("owned")}
+      >
+        {t("items.filterOwned")}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={value === "digital"}
+        className={`genre-chip ${value === "digital" ? "active" : ""}`}
+        onClick={() => onChange("digital")}
+      >
+        {t("items.filterDigital")}
+      </button>
+    </div>
+  );
 }
 
 function ItemGridCard({ item }: { item: Item }) {
@@ -59,13 +121,14 @@ function ItemGridCard({ item }: { item: Item }) {
             <span>
               {t(
                 `region.${(LEGACY_REGION_MAP[item.region] ?? item.region) as Region}` as MessageKey,
-              )}{" "}
-              ·{" "}
+              )}
+              {item.isOwned && item.condition ? " · " : ""}
             </span>
           )}
-          {item.condition &&
+          {item.isOwned &&
+            item.condition &&
             t(`condition.${item.condition as GameCondition}` as MessageKey)}
-          {item.isPirate && (
+          {item.isOwned && item.isPirate && (
             <span className="badge badge-pirate" style={{ marginLeft: "0.35rem" }}>
               {t("game.pirateBadge")}
             </span>
@@ -120,10 +183,11 @@ function ItemListRow({ item }: { item: Item }) {
               )}
             </span>
           )}
-          {item.region && item.condition && <span> · </span>}
-          {item.condition &&
+          {item.region && item.isOwned && item.condition && <span> · </span>}
+          {item.isOwned &&
+            item.condition &&
             t(`condition.${item.condition as GameCondition}` as MessageKey)}
-          {item.isPirate && (
+          {item.isOwned && item.isPirate && (
             <span className="badge badge-pirate" style={{ marginLeft: "0.35rem" }}>
               {t("game.pirateBadge")}
             </span>
@@ -150,8 +214,11 @@ function ItemListRow({ item }: { item: Item }) {
 
 export function ItemsPage() {
   const { t, numberLocale } = useI18n();
+  const { openFilePicker } = useBulkImport();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTag = searchParams.get("tag") ?? "";
+  const ownership = parseOwnershipParam(searchParams.get("isOwned"));
+  const isOwnedParam = ownershipToQueryBoolean(ownership);
   const [view, setView] = useState<ItemsView>(() => readStoredView());
 
   useEffect(() => {
@@ -168,8 +235,15 @@ export function ItemsPage() {
   });
 
   const { data: items, isLoading, error } = useQuery({
-    queryKey: ["items", { tag: activeTag || undefined }],
-    queryFn: () => api.getItems(activeTag ? { tag: activeTag } : undefined),
+    queryKey: [
+      "items",
+      { tag: activeTag || undefined, isOwned: isOwnedParam },
+    ],
+    queryFn: () =>
+      api.getItems({
+        ...(activeTag ? { tag: activeTag } : {}),
+        ...(isOwnedParam !== undefined ? { isOwned: isOwnedParam } : {}),
+      }),
   });
 
   const filterTags = useMemo(
@@ -203,6 +277,7 @@ export function ItemsPage() {
       }
       existing.items.push(item);
       if (
+        item.isOwned &&
         !isWishlistKind(item.kind) &&
         item.purchasePrice != null &&
         Number.isFinite(item.purchasePrice)
@@ -220,26 +295,88 @@ export function ItemsPage() {
     );
   }, [items]);
 
+  function updateFilters(next: { tag?: string; ownership?: OwnershipFilter }) {
+    const nextTag = next.tag !== undefined ? next.tag : activeTag;
+    const nextOwn = next.ownership !== undefined ? next.ownership : ownership;
+    const params: Record<string, string> = {};
+    if (nextTag) params.tag = nextTag;
+    if (nextOwn === "owned") params.isOwned = "true";
+    if (nextOwn === "digital") params.isOwned = "false";
+    setSearchParams(params);
+  }
+
   function selectTag(slug: string) {
-    if (!slug || slug === activeTag) {
-      setSearchParams({});
-      return;
-    }
-    setSearchParams({ tag: slug });
+    updateFilters({ tag: !slug || slug === activeTag ? "" : slug });
   }
 
   if (isLoading) return <p>{t("common.loading")}</p>;
   if (error) return <p className="error">{(error as Error).message}</p>;
 
+  const emptyMessage = activeTag
+    ? t("items.emptyTag")
+    : ownership === "owned"
+      ? t("items.emptyOwned")
+      : ownership === "digital"
+        ? t("items.emptyDigital")
+        : t("items.empty");
+
   return (
     <div>
-      <header className="page-header">
-        <h1>{t("items.title")}</h1>
-        <p>{t("items.subtitle", { count: items?.length ?? 0 })}</p>
+      <header
+        className="page-header"
+        style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}
+      >
+        <div>
+          <h1>{t("items.title")}</h1>
+          <p>{t("items.subtitle", { count: items?.length ?? 0 })}</p>
+        </div>
+        <div className="actions">
+          <button
+            type="button"
+            className="btn-secondary with-icon"
+            onClick={() => openFilePicker(null)}
+          >
+            <FolderSimplePlusIcon aria-hidden />
+            {t("bulkImport.importBtn")}
+          </button>
+          <Link to="/items/new" className="btn-primary with-icon">
+            <PlusIcon aria-hidden />
+            {t("nav.addGame")}
+          </Link>
+        </div>
       </header>
 
       <div className="tag-filter-bar">
         <div className="items-toolbar">
+          <OwnershipFilterTabs
+            value={ownership}
+            onChange={(next) => updateFilters({ ownership: next })}
+          />
+          <div className="view-toggle" role="group" aria-label={t("items.view")}>
+            <button
+              type="button"
+              className={`view-toggle-btn ${view === "grid" ? "active" : ""}`}
+              title={t("items.viewGrid")}
+              aria-label={t("items.viewGrid")}
+              aria-pressed={view === "grid"}
+              onClick={() => setView("grid")}
+            >
+              <SquaresFourIcon weight={view === "grid" ? "fill" : "regular"} aria-hidden />
+            </button>
+            <button
+              type="button"
+              className={`view-toggle-btn ${view === "list" ? "active" : ""}`}
+              title={t("items.viewList")}
+              aria-label={t("items.viewList")}
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
+              <ListBulletsIcon weight={view === "list" ? "bold" : "regular"} aria-hidden />
+            </button>
+          </div>
+        </div>
+
+        {filterTags.length > 0 && (
           <div className="genre-chip-row">
             <button
               type="button"
@@ -260,36 +397,14 @@ export function ItemsPage() {
               </button>
             ))}
           </div>
-          <div className="view-toggle" role="group" aria-label={t("items.view")}>
-            <button
-              type="button"
-              className={`view-toggle-btn ${view === "grid" ? "active" : ""}`}
-              title={t("items.viewGrid")}
-              aria-label={t("items.viewGrid")}
-              aria-pressed={view === "grid"}
-              onClick={() => setView("grid")}
-            >
-              <LuLayoutGrid aria-hidden />
-            </button>
-            <button
-              type="button"
-              className={`view-toggle-btn ${view === "list" ? "active" : ""}`}
-              title={t("items.viewList")}
-              aria-label={t("items.viewList")}
-              aria-pressed={view === "list"}
-              onClick={() => setView("list")}
-            >
-              <LuList aria-hidden />
-            </button>
-          </div>
-        </div>
+        )}
       </div>
 
       {!items?.length ? (
         <div className="empty-state">
-          <p>{activeTag ? t("items.emptyTag") : t("items.empty")}</p>
+          <p>{emptyMessage}</p>
           <Link to="/items/new" className="btn-primary with-icon" style={{ marginTop: "1rem" }}>
-            <LuPlus aria-hidden />
+            <PlusIcon aria-hidden />
             {t("nav.addGame")}
           </Link>
         </div>

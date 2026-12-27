@@ -8,7 +8,7 @@ export const kindRoutes = new Hono();
 
 kindRoutes.get("/", async (c) => {
   const rows = await db.select().from(kinds);
-  const order = new Map(KIND_SLUGS.map((slug, i) => [slug, i]));
+  const order = new Map<string, number>(KIND_SLUGS.map((slug, i) => [slug, i]));
   rows.sort(
     (a, b) =>
       (order.get(a.slug) ?? 99) - (order.get(b.slug) ?? 99) ||

@@ -2,14 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  LuFolderOpen,
-  LuGamepad2,
-  LuMoon,
-  LuScanSearch,
-  LuSettings2,
-  LuSun,
-  LuX,
-} from "react-icons/lu";
+  FolderOpenIcon,
+  GameControllerIcon,
+  MagnifyingGlassIcon,
+  MoonIcon,
+  SlidersHorizontalIcon,
+  SunIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import type { RomLibraryScanResult } from "@shellf/shared";
 import { api } from "../lib/api";
 import { useI18n, type Locale, type MessageKey } from "../lib/i18n";
@@ -25,12 +25,12 @@ type SettingsSection = "general" | "scraper" | "library" | "emulator";
 const SECTIONS: Array<{
   id: SettingsSection;
   labelKey: MessageKey;
-  icon: typeof LuSettings2;
+  icon: typeof SlidersHorizontalIcon;
 }> = [
-  { id: "general", labelKey: "settings.section.general", icon: LuSettings2 },
-  { id: "scraper", labelKey: "settings.section.scraper", icon: LuScanSearch },
-  { id: "library", labelKey: "settings.section.library", icon: LuFolderOpen },
-  { id: "emulator", labelKey: "settings.section.emulator", icon: LuGamepad2 },
+  { id: "general", labelKey: "settings.section.general", icon: SlidersHorizontalIcon },
+  { id: "scraper", labelKey: "settings.section.scraper", icon: MagnifyingGlassIcon },
+  { id: "library", labelKey: "settings.section.library", icon: FolderOpenIcon },
+  { id: "emulator", labelKey: "settings.section.emulator", icon: GameControllerIcon },
 ];
 
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
@@ -200,7 +200,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             aria-label={t("common.close")}
             onClick={onClose}
           >
-            <LuX aria-hidden />
+            <XIcon aria-hidden />
           </button>
         </header>
 
@@ -267,7 +267,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                         disabled={saveMutation.isPending}
                         onClick={() => saveGeneral({ theme: value })}
                       >
-                        {value === "dark" ? <LuMoon aria-hidden /> : <LuSun aria-hidden />}
+                        {value === "dark" ? <MoonIcon weight="fill" aria-hidden /> : <SunIcon aria-hidden />}
                         {value === "dark"
                           ? t("settings.themeDark")
                           : t("settings.themeLight")}

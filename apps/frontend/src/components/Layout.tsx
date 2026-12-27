@@ -1,36 +1,39 @@
 import { useState } from "react";
 import {
-  LuGamepad2,
-  LuHouse,
-  LuLayers,
-  LuPlus,
-  LuSettings,
-  LuTags,
-} from "react-icons/lu";
+  FolderSimplePlusIcon,
+  GameControllerIcon,
+  GearIcon,
+  HouseIcon,
+  PlusIcon,
+  StackIcon,
+  TagIcon,
+} from "@phosphor-icons/react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useI18n } from "../lib/i18n";
+import { BulkImportProvider, useBulkImport } from "./BulkImportProvider";
 import { SettingsPanel } from "./SettingsPanel";
 import "./Layout.css";
 
-export function Layout() {
+function LayoutShell() {
   const location = useLocation();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { t } = useI18n();
+  const { openDrawer, activeBadgeCount } = useBulkImport();
 
   const nav = [
-    { to: "/", label: t("nav.home"), icon: LuHouse },
-    { to: "/groups", label: t("nav.platforms"), icon: LuLayers },
-    { to: "/items", label: t("nav.items"), icon: LuTags, end: false },
-    { to: "/items/new", label: t("nav.addGame"), icon: LuPlus },
+    { to: "/", label: t("nav.home"), icon: HouseIcon },
+    { to: "/groups", label: t("nav.platforms"), icon: StackIcon },
+    { to: "/items", label: t("nav.items"), icon: TagIcon, end: false },
+    { to: "/items/new", label: t("nav.addGame"), icon: PlusIcon },
   ];
 
   return (
-    <div className="layout">
+    <div className="layout" style={{ width: "100%" }}>
       <aside className="sidebar">
         <div className="sidebar-top">
           <div className="logo">
             <span className="logo-icon" aria-hidden>
-              <LuGamepad2 />
+              <GameControllerIcon weight="fill" />
             </span>
             <span className="logo-text">Shellf</span>
           </div>
@@ -48,7 +51,16 @@ export function Layout() {
                   to={item.to}
                   className={active ? "nav-link active" : "nav-link"}
                 >
-                  <Icon aria-hidden />
+                  <Icon
+                    weight={
+                      active
+                        ? item.to === "/items/new"
+                          ? "bold"
+                          : "fill"
+                        : "regular"
+                    }
+                    aria-hidden
+                  />
                   {item.label}
                 </Link>
               );
@@ -56,12 +68,26 @@ export function Layout() {
           </nav>
         </div>
         <div className="sidebar-footer">
+          {activeBadgeCount > 0 && (
+            <button
+              type="button"
+              className="nav-link settings-btn"
+              onClick={openDrawer}
+              style={{ justifyContent: "space-between" }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "0.55rem" }}>
+                <FolderSimplePlusIcon aria-hidden />
+                {t("bulkImport.importBtn")}
+              </span>
+              <span className="bulk-header-pill">{activeBadgeCount}</span>
+            </button>
+          )}
           <button
             type="button"
             className="nav-link settings-btn"
             onClick={() => setSettingsOpen(true)}
           >
-            <LuSettings aria-hidden />
+            <GearIcon weight={settingsOpen ? "fill" : "regular"} aria-hidden />
             {t("nav.settings")}
           </button>
         </div>
@@ -71,5 +97,13 @@ export function Layout() {
       </main>
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
+  );
+}
+
+export function Layout() {
+  return (
+    <BulkImportProvider>
+      <LayoutShell />
+    </BulkImportProvider>
   );
 }

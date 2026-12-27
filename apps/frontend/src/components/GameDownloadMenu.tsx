@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { LuDownload, LuJoystick, LuPackage } from "react-icons/lu";
+import {
+  DownloadSimpleIcon,
+  GameControllerIcon,
+  PackageIcon,
+} from "@phosphor-icons/react";
 import { api } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 
@@ -46,7 +50,7 @@ export function GameDownloadMenu({
           setOpen((value) => !value);
         }}
       >
-        <LuDownload aria-hidden />
+        <DownloadSimpleIcon aria-hidden />
       </button>
       {open && (
         <div
@@ -61,7 +65,7 @@ export function GameDownloadMenu({
               href={api.getRomDownloadUrl(gameId, patchId)}
               onClick={() => setOpen(false)}
             >
-              <LuJoystick aria-hidden />
+              <GameControllerIcon aria-hidden />
               ROM
             </a>
           )}
@@ -72,7 +76,7 @@ export function GameDownloadMenu({
               href={api.getPackDownloadUrl(gameId)}
               onClick={() => setOpen(false)}
             >
-              <LuPackage aria-hidden />
+              <PackageIcon aria-hidden />
               Pack
             </a>
           )}

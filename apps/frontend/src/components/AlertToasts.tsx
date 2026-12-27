@@ -1,5 +1,10 @@
 import { useEffect } from "react";
-import { LuCircleAlert, LuCircleCheck, LuInfo, LuX } from "react-icons/lu";
+import {
+  CheckCircleIcon,
+  InfoIcon,
+  WarningCircleIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import { useAlerts, type AlertLevel } from "../lib/alerts";
 import { useI18n } from "../lib/i18n";
 
@@ -14,11 +19,11 @@ function AlertIcon({ level }: { level: AlertLevel }) {
   switch (level) {
     case "error":
     case "warning":
-      return <LuCircleAlert aria-hidden />;
+      return <WarningCircleIcon weight="fill" aria-hidden />;
     case "success":
-      return <LuCircleCheck aria-hidden />;
+      return <CheckCircleIcon weight="fill" aria-hidden />;
     default:
-      return <LuInfo aria-hidden />;
+      return <InfoIcon weight="fill" aria-hidden />;
   }
 }
 
@@ -57,7 +62,7 @@ export function AlertToasts() {
             aria-label={t("common.close")}
             onClick={() => dismiss(alert.id)}
           >
-            <LuX aria-hidden />
+            <XIcon aria-hidden />
           </button>
         </div>
       ))}

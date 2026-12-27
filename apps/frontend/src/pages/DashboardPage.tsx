@@ -1,5 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { LuChartLine, LuGamepad2, LuLayers, LuWallet } from "react-icons/lu";
+import {
+  ChartLineUpIcon,
+  GameControllerIcon,
+  StackIcon,
+  WalletIcon,
+} from "@phosphor-icons/react";
 import { Link } from "react-router-dom";
 import type { DashboardPricedItem } from "@shellf/shared";
 import { api } from "../lib/api";
@@ -71,14 +76,14 @@ export function DashboardPage() {
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-icon" aria-hidden>
-            <LuGamepad2 />
+            <GameControllerIcon />
           </div>
           <div className="value">{data?.totalItems ?? data?.totalGames ?? 0}</div>
           <div className="label">{t("dashboard.totalGames")}</div>
         </div>
         <div className="stat-card">
           <div className="stat-icon" aria-hidden>
-            <LuWallet />
+            <WalletIcon />
           </div>
           <div className="value">
             {(data?.totalSpent ?? 0).toLocaleString(numberLocale)} ₴
@@ -87,7 +92,7 @@ export function DashboardPage() {
         </div>
         <div className="stat-card">
           <div className="stat-icon" aria-hidden>
-            <LuChartLine />
+            <ChartLineUpIcon />
           </div>
           <div className="value">
             $
@@ -100,7 +105,7 @@ export function DashboardPage() {
         </div>
         <div className="stat-card">
           <div className="stat-icon" aria-hidden>
-            <LuLayers />
+            <StackIcon />
           </div>
           <div className="value">{byGroup.length}</div>
           <div className="label">{t("dashboard.platforms")}</div>

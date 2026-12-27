@@ -1,0 +1,176 @@
+export interface FamiWikiGameResult {
+  title: string;
+  japaneseName: string | null;
+  altName: string | null;
+  codes: string[];
+  developer: string | null;
+  publisher: string | null;
+  releaseDate: string | null;
+  boxArtFile: string | null;
+  cartridgeFile: string | null;
+  coverUrl: string | null;
+  cartridgeUrl: string | null;
+  pageTitle: string;
+}
+
+const FAMIWIKI_API = "https://famiwiki.net/w/api.php";
+
+function stripWikiMarkup(raw: string): string {
+  return raw
+    .replace(/'''+/g, "")
+    .replace(/''/g, "")
+    .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, "$1")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getInfoboxField(wikitext: string, fieldName: string): string | null {
+  const re = new RegExp(`\\|\\s*${fieldName}\\s*=\\s*([^\\n|]+(?:\\|[^\\n]+)*)`, "i");
+  const m = wikitext.match(re);
+  if (!m?.[1]) return null;
+  const line = m[1].split("\n")[0]?.trim() ?? "";
+  return line || null;
+}
+
+export function extractInfoboxCodes(wikitext: string): string[] {
+  const raw = getInfoboxField(wikitext, "product-code");
+  if (!raw) return [];
+  const matches = raw.match(/\b[A-Z]{2,5}-[A-Z0-9]{1,6}(?:-[A-Z0-9]{1,4})?\b/gi) ?? [];
+  return Array.from(new Set(matches.map((c) => c.toUpperCase())));
+}
+
+export function parseFamiWikiInfobox(
+  wikitext: string,
+): Omit<FamiWikiGameResult, "coverUrl" | "cartridgeUrl" | "pageTitle"> {
+  const rawTitle =
+    getInfoboxField(wikitext, "title") ?? getInfoboxField(wikitext, "name");
+  const rawJp = getInfoboxField(wikitext, "japanese-name");
+  const rawAlt = getInfoboxField(wikitext, "alt-name");
+  const rawDev = getInfoboxField(wikitext, "developer");
+  const rawPub = getInfoboxField(wikitext, "publisher");
+  const rawRel = getInfoboxField(wikitext, "release");
+
+  let releaseDate: string | null = null;
+  if (rawRel) {
+    const flagMatch = rawRel.match(/\{\{flag\|[^|}]+\|([^}]+)\}\}/i);
+    releaseDate = flagMatch?.[1]?.trim() ?? stripWikiMarkup(rawRel);
+  }
+
+  const boxMatch = wikitext.match(
+    /\[\[(File:[^\]]*(?:Box Art|Cover)[^\]]*\.(?:png|jpg|jpeg|webp))/i,
+  );
+  const cartMatch = wikitext.match(
+    /\[\[(File:[^\]]*Cartridge[^\]]*\.(?:png|jpg|jpeg|webp))/i,
+  );
+  const boxArtFile = boxMatch?.[1]?.split("|")[0]?.trim() ?? null;
+  const cartridgeFile = cartMatch?.[1]?.split("|")[0]?.trim() ?? null;
+
+  return {
+    title: rawTitle ? stripWikiMarkup(rawTitle) : "",
+    japaneseName: rawJp ? stripWikiMarkup(rawJp) : null,
+    altName: rawAlt ? stripWikiMarkup(rawAlt) : null,
+    codes: extractInfoboxCodes(wikitext),
+    developer: rawDev ? stripWikiMarkup(rawDev) : null,
+    publisher: rawPub ? stripWikiMarkup(rawPub) : null,
+    releaseDate,
+    boxArtFile,
+    cartridgeFile,
+  };
+}
+
+async function fetchImageUrl(fileTitle: string): Promise<string | null> {
+  const url = new URL(FAMIWIKI_API);
+  url.searchParams.set("action", "query");
+  url.searchParams.set("titles", fileTitle);
+  url.searchParams.set("prop", "imageinfo");
+  url.searchParams.set("iiprop", "url");
+  url.searchParams.set("format", "json");
+
+  const res = await fetch(url.toString(), {
+    headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    query?: { pages?: Record<string, { imageinfo?: Array<{ url?: string }> }> };
+  };
+  const pages = Object.values(data.query?.pages ?? {});
+  return pages[0]?.imageinfo?.[0]?.url ?? null;
+}
+
+export async function lookupFamiWikiByCode(
+  code: string,
+): Promise<FamiWikiGameResult | null> {
+  const normalizedCode = code.trim().toUpperCase();
+  if (!normalizedCode) return null;
+
+  const searchUrl = new URL(FAMIWIKI_API);
+  searchUrl.searchParams.set("action", "query");
+  searchUrl.searchParams.set("list", "search");
+  searchUrl.searchParams.set("srsearch", `"${normalizedCode}"`);
+  searchUrl.searchParams.set("srwhat", "text");
+  searchUrl.searchParams.set("srlimit", "8");
+  searchUrl.searchParams.set("format", "json");
+
+  const searchRes = await fetch(searchUrl.toString(), {
+    headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
+  });
+  if (!searchRes.ok) return null;
+
+  const searchData = (await searchRes.json()) as {
+    query?: { search?: Array<{ title: string }> };
+  };
+  const candidateTitles = (searchData.query?.search ?? [])
+    .map((s) => s.title)
+    .filter((t) => !/^List of\b/i.test(t));
+
+  if (candidateTitles.length === 0) return null;
+
+  const pageUrl = new URL(FAMIWIKI_API);
+  pageUrl.searchParams.set("action", "query");
+  pageUrl.searchParams.set("titles", candidateTitles.join("|"));
+  pageUrl.searchParams.set("prop", "revisions");
+  pageUrl.searchParams.set("rvprop", "content");
+  pageUrl.searchParams.set("rvslots", "main");
+  pageUrl.searchParams.set("format", "json");
+
+  const pageRes = await fetch(pageUrl.toString(), {
+    headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
+  });
+  if (!pageRes.ok) return null;
+
+  const pageData = (await pageRes.json()) as {
+    query?: {
+      pages?: Record<
+        string,
+        {
+          title?: string;
+          revisions?: Array<{ slots?: { main?: { "*"?: string } } }>;
+        }
+      >;
+    };
+  };
+
+  const pages = Object.values(pageData.query?.pages ?? {});
+  for (const page of pages) {
+    const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
+    if (!wikitext) continue;
+    const parsed = parseFamiWikiInfobox(wikitext);
+    if (!parsed.codes.includes(normalizedCode)) continue;
+
+    const [boxUrl, cartUrl] = await Promise.all([
+      parsed.boxArtFile ? fetchImageUrl(parsed.boxArtFile) : Promise.resolve(null),
+      parsed.cartridgeFile ? fetchImageUrl(parsed.cartridgeFile) : Promise.resolve(null),
+    ]);
+    return {
+      ...parsed,
+      title: parsed.title || page.title || normalizedCode,
+      coverUrl: boxUrl ?? cartUrl,
+      cartridgeUrl: cartUrl ?? boxUrl,
+      pageTitle: page.title ?? parsed.title,
+    };
+  }
+
+  return null;
+}
