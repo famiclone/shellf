@@ -29,12 +29,18 @@ async function saveScreenScraperResult(
   existing?: typeof scrapedMetadata.$inferSelect | null,
 ) {
   const itemId = item.id;
+  const wantsCartArt =
+    item.condition === "cart_only" || item.condition === "loose";
+  const nextCoverUrl = wantsCartArt
+    ? (result.media?.support2D ?? existing?.coverUrl ?? result.coverUrl)
+    : (result.coverUrl ?? existing?.coverUrl ?? result.media?.support2D ?? null);
+
   const values = {
     source: "screenscraper" as const,
     externalId: result.externalId,
     title: result.title,
     description: result.description,
-    coverUrl: result.coverUrl,
+    coverUrl: nextCoverUrl,
     developer: result.developer,
     publisher: result.publisher,
     releaseDate: result.releaseDate,
