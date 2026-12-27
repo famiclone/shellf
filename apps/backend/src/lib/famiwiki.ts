@@ -41,8 +41,55 @@ export function extractInfoboxCodes(wikitext: string): string[] {
   return Array.from(new Set(matches.map((c) => c.toUpperCase())));
 }
 
+function scoreAssetFile(fileName: string, targetCode?: string | null): number {
+  const upper = fileName.toUpperCase();
+  const code = (targetCode ?? "").toUpperCase();
+  const isFamicomCode = code.startsWith("HVC-");
+  const isFdsCode = code.startsWith("FMC-");
+  const isNesCode = code.startsWith("NES-");
+
+  let score = 0;
+  if (isFamicomCode) {
+    if (/\bJPN\b.*\bFC\b|\bFC\b.*\bJPN\b/.test(upper)) score += 100;
+    else if (/\bFC\b/.test(upper)) score += 70;
+    if (/\bJPN\b|\bJP\b/.test(upper)) score += 30;
+    if (/\bFDS\b/.test(upper)) score -= 40;
+    if (/\bUSA\b|\bEUR\b|\bPAL\b|\bNES\b/.test(upper)) score -= 50;
+  } else if (isFdsCode) {
+    if (/\bFDS\b/.test(upper)) score += 100;
+    if (/\bJPN\b|\bJP\b/.test(upper)) score += 30;
+  } else if (isNesCode) {
+    if (/\bUSA\b.*\bNES\b|\bNES\b.*\bUSA\b/.test(upper)) score += 100;
+    else if (/\bNES\b/.test(upper)) score += 70;
+    if (/\bJPN\b|\bFC\b|\bFDS\b/.test(upper)) score -= 50;
+  } else {
+    if (/\bJPN\b|\bFC\b/.test(upper)) score += 10;
+  }
+  if (/NEWSEAL|REPRINT/i.test(upper)) score -= 20;
+  return score;
+}
+
+function pickBestAssetFile(
+  wikitext: string,
+  kindPattern: RegExp,
+  targetCode?: string | null,
+): string | null {
+  const all = Array.from(
+    new Set(
+      (wikitext.match(/\[\[File:[^\]|]+\.(?:png|jpg|jpeg|webp)/gi) ?? []).map((m) =>
+        m.replace(/^\[\[/, "").trim(),
+      ),
+    ),
+  ).filter((f) => kindPattern.test(f));
+
+  if (all.length === 0) return null;
+  all.sort((a, b) => scoreAssetFile(b, targetCode) - scoreAssetFile(a, targetCode));
+  return all[0] ?? null;
+}
+
 export function parseFamiWikiInfobox(
   wikitext: string,
+  targetCode?: string | null,
 ): Omit<FamiWikiGameResult, "coverUrl" | "cartridgeUrl" | "pageTitle"> {
   const rawTitle =
     getInfoboxField(wikitext, "title") ?? getInfoboxField(wikitext, "name");
@@ -58,14 +105,9 @@ export function parseFamiWikiInfobox(
     releaseDate = flagMatch?.[1]?.trim() ?? stripWikiMarkup(rawRel);
   }
 
-  const boxMatch = wikitext.match(
-    /\[\[(File:[^\]]*(?:Box Art|Cover)[^\]]*\.(?:png|jpg|jpeg|webp))/i,
-  );
-  const cartMatch = wikitext.match(
-    /\[\[(File:[^\]]*Cartridge[^\]]*\.(?:png|jpg|jpeg|webp))/i,
-  );
-  const boxArtFile = boxMatch?.[1]?.split("|")[0]?.trim() ?? null;
-  const cartridgeFile = cartMatch?.[1]?.split("|")[0]?.trim() ?? null;
+  const effectiveCode = targetCode ?? extractInfoboxCodes(wikitext)[0] ?? null;
+  const boxArtFile = pickBestAssetFile(wikitext, /(?:Box Art|Cover)/i, effectiveCode);
+  const cartridgeFile = pickBestAssetFile(wikitext, /Cartridge/i, effectiveCode);
 
   return {
     title: rawTitle ? stripWikiMarkup(rawTitle) : "",
@@ -156,7 +198,7 @@ export async function lookupFamiWikiByCode(
   for (const page of pages) {
     const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
     if (!wikitext) continue;
-    const parsed = parseFamiWikiInfobox(wikitext);
+    const parsed = parseFamiWikiInfobox(wikitext, normalizedCode);
     if (!parsed.codes.includes(normalizedCode)) continue;
 
     const [boxUrl, cartUrl] = await Promise.all([

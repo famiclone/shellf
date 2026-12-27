@@ -48,4 +48,24 @@ describe("parseFamiWikiInfobox", () => {
       "HVC-BA",
     ]);
   });
+
+  test("prefers JPN FC box art and cartridge over USA NES / FDS for HVC-* codes", () => {
+    const zeldaWiki = `{{Infobox-new
+| title = The Hyrule Fantasy: Zelda no Densetsu
+| product-code = {{icons|FC Media|HVC-ZL}}
+| image =
+[[File:The Hyrule Fantasy Zelda no Densetsu JPN FDS Box Art.jpg|300px]]
+[[File:The Legend of Zelda USA NES Box Art.jpg|300px]]
+[[File:The Legend of Zelda USA NES Cartridge.png|300px]]
+[[File:The Hyrule Fantasy Zelda no Densetsu 1 JPN FC Box Art.jpg|300px]]
+[[File:The Hyrule Fantasy Zelda no Densetsu 1 JPN FC Cartridge.png|300px]]
+}}`;
+    const parsed = parseFamiWikiInfobox(zeldaWiki, "HVC-ZL");
+    expect(parsed.boxArtFile).toBe(
+      "File:The Hyrule Fantasy Zelda no Densetsu 1 JPN FC Box Art.jpg",
+    );
+    expect(parsed.cartridgeFile).toBe(
+      "File:The Hyrule Fantasy Zelda no Densetsu 1 JPN FC Cartridge.png",
+    );
+  });
 });
