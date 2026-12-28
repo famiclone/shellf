@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowsClockwiseIcon,
   CaretDownIcon,
   CloudArrowDownIcon,
   DotsThreeVerticalIcon,
@@ -153,7 +154,11 @@ export function GameActionsMenu({
             setOpen((value) => !value);
           }}
         >
-          <DotsThreeVerticalIcon aria-hidden />
+          {scraping ? (
+            <ArrowsClockwiseIcon className="is-spinning" aria-hidden />
+          ) : (
+            <DotsThreeVerticalIcon aria-hidden />
+          )}
           <CaretDownIcon className="action-menu-caret" aria-hidden />
         </button>
         {open && (

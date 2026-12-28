@@ -109,11 +109,28 @@ export async function scrapeItemFromSources(item: ItemWithRelations) {
   }
 
   if (item.title.trim()) {
-    return lookupByTitle({
+    const byTitle = await lookupByTitle({
       title: item.title,
       systemShortName,
       region: item.region,
     });
+    if (byTitle) return byTitle;
+
+    if (item.region) {
+      const byTitleNoRegion = await lookupByTitle({
+        title: item.title,
+        systemShortName,
+      });
+      if (byTitleNoRegion) return byTitleNoRegion;
+    }
+  }
+
+  if (item.altTitle?.trim()) {
+    const byAltTitle = await lookupByTitle({
+      title: item.altTitle,
+      systemShortName,
+    });
+    if (byAltTitle) return byAltTitle;
   }
 
   return undefined;

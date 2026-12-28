@@ -437,6 +437,12 @@ export function GameDetailPage() {
               scraping={scrapeMutation.isPending}
             />
           </div>
+          {scrapeMutation.isPending && (
+            <div className="cover-status-pill" role="status" aria-live="polite">
+              <ArrowsClockwiseIcon className="is-spinning" aria-hidden />
+              <span>{t("game.scraping")}</span>
+            </div>
+          )}
           {scrapeError && <p className="error">{scrapeError}</p>}
         </div>
 

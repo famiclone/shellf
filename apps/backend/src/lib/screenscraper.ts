@@ -834,7 +834,7 @@ export async function lookupByTitle(
   const searchParams: Record<string, string> = {
     recherche: cleanTitle,
   };
-  if (systemeid !== "0") {
+  if (systemeid && systemeid !== "0") {
     searchParams.systemeid = systemeid;
   }
   if (ssRegion) {
@@ -859,7 +859,7 @@ export async function lookupByTitle(
     const byId = await fetchJeuInfos(
       {
         gameid: String(best.id),
-        ...(systemeid !== "0" ? { systemeid } : {}),
+        ...(systemeid && systemeid !== "0" ? { systemeid } : {}),
       },
       config,
     );
