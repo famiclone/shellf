@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   extractInfoboxCodes,
   parseFamiWikiInfobox,
+  parseFamiWikiSoftwareListRow,
 } from "../famiwiki";
 
 const SAMPLE_WIKITEXT = `{{Infobox-new
@@ -70,5 +71,22 @@ describe("parseFamiWikiInfobox", () => {
     expect(parsed.cartridgeFile).toBe(
       "File:The Hyrule Fantasy Zelda no Densetsu 1 JPN FC Cartridge.png",
     );
+  });
+
+  test("parses fallback rows from List of Family Computer software (e.g. CAP-DW)", () => {
+    const table = `
+|-
+| ''[[DuckTales 2]]'' || ''DuckTales 2'' || [[Make Software]] || [[Capcom]] || April 23, 1993 || CAP-DW
+|-
+| ''[[Dungeon Kid]]'' || --- || [[Pixel]] || [[Quest]] || August 31, 1990 || QST-DK
+`;
+    const hit = parseFamiWikiSoftwareListRow(table, "CAP-DW");
+    expect(hit).toMatchObject({
+      title: "DuckTales 2",
+      developer: "Make Software",
+      publisher: "Capcom",
+      releaseDate: "April 23, 1993",
+      codes: ["CAP-DW"],
+    });
   });
 });

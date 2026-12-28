@@ -32,8 +32,8 @@ export async function saveScreenScraperResult(
   const wantsCartArt =
     item.condition === "cart_only" || item.condition === "loose";
   const nextCoverUrl = wantsCartArt
-    ? (result.media?.support2D ?? existing?.coverUrl ?? result.coverUrl)
-    : (result.coverUrl ?? existing?.coverUrl ?? result.media?.support2D ?? null);
+    ? (result.media?.support2dUrl ?? existing?.coverUrl ?? result.coverUrl)
+    : (result.coverUrl ?? existing?.coverUrl ?? result.media?.support2dUrl ?? null);
 
   const values = {
     source: "screenscraper" as const,

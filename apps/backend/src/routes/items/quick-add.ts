@@ -13,6 +13,7 @@ import {
 import { db } from "../../db";
 import { groups, items, kinds, scrapedMetadata } from "../../db/schema";
 import { lookupFamiWikiByCode } from "../../lib/famiwiki";
+import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
 import {
   isScreenScraperConfigured,
   lookupBySerial,
@@ -220,7 +221,19 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           wikiHit = await lookupFamiWikiByCode(entry.code);
         }
 
-        if (!ssHit && !wikiHit) {
+        const igdbReady = isIgdbConfigured();
+        let igdbHit = null;
+        if (igdbReady && (wikiHit?.title || (ssHit && (!ssHit.altTitle || !ssHit.description)))) {
+          const searchTitle = ssHit?.title ?? wikiHit?.title;
+          if (searchTitle) {
+            igdbHit = await lookupIgdbByTitle({
+              title: searchTitle,
+              groupSlug: matchedGroup?.slug ?? entry.groupSlug,
+            }).catch(() => null);
+          }
+        }
+
+        if (!ssHit && !wikiHit && !igdbHit) {
           return {
             code: entry.code,
             codeType: entry.codeType,
@@ -237,11 +250,11 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
             genres: [],
             coverUrl: null,
             existingItemId: null,
-            error: !ssReady
-              ? "ScreenScraper not configured"
+            error: !ssReady && !igdbReady
+              ? "ScreenScraper / IGDB not configured"
               : entry.codeType === "barcode"
                 ? "Barcode not found in ScreenScraper"
-                : "No match in FamiWiki or ScreenScraper",
+                : "No match in FamiWiki, ScreenScraper, or IGDB",
           };
         }
 
@@ -250,9 +263,9 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         }
 
         const boxCoverUrl =
-          ssHit?.coverUrl ?? wikiHit?.coverUrl ?? null;
+          ssHit?.coverUrl ?? wikiHit?.coverUrl ?? igdbHit?.coverUrl ?? null;
         const cartCoverUrl =
-          ssHit?.media?.support2D ?? wikiHit?.cartridgeUrl ?? null;
+          ssHit?.media?.support2dUrl ?? wikiHit?.cartridgeUrl ?? null;
         const wantsCartArt =
           entry.condition === "cart_only" || entry.condition === "loose";
         const selectedCoverUrl = wantsCartArt
@@ -272,15 +285,20 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           codeType: entry.codeType,
           status: "ready",
           condition: entry.condition,
-          title: ssHit?.title ?? wikiHit!.title,
-          altTitle: wikiHit?.japaneseName ?? ssHit?.altTitle ?? null,
+          title: ssHit?.title ?? wikiHit?.title ?? igdbHit!.title,
+          altTitle: wikiHit?.japaneseName ?? ssHit?.altTitle ?? igdbHit?.altTitle ?? null,
           groupId: resolvedGroup?.id ?? null,
           groupSlug: resolvedGroup?.slug ?? entry.groupSlug,
           groupName: resolvedGroup?.name ?? null,
           region: resolvedRegion,
-          releaseDate: ssHit?.releaseDate ?? wikiHit?.releaseDate ?? null,
-          description: ssHit?.description ?? (wikiHit?.japaneseName ? `${wikiHit.japaneseName}${wikiHit.altName ? ` · ${wikiHit.altName}` : ""}` : null),
-          genres: ssHit?.genres ?? [],
+          releaseDate: ssHit?.releaseDate ?? wikiHit?.releaseDate ?? igdbHit?.releaseDate ?? null,
+          description:
+            ssHit?.description ??
+            igdbHit?.description ??
+            (wikiHit?.japaneseName
+              ? `${wikiHit.japaneseName}${wikiHit.altName ? ` · ${wikiHit.altName}` : ""}`
+              : null),
+          genres: ssHit?.genres?.length ? ssHit.genres : (igdbHit?.genres ?? []),
           coverUrl: selectedCoverUrl,
           boxCoverUrl,
           cartCoverUrl,
@@ -340,7 +358,7 @@ quickAddRoutes.post("/quick-lookup-title", async (c) => {
     cacheScreenScraperHit(parsed.data.code, hit);
 
     const boxCoverUrl = hit.coverUrl ?? null;
-    const cartCoverUrl = hit.media?.support2D ?? null;
+    const cartCoverUrl = hit.media?.support2dUrl ?? null;
     const wantsCart =
       parsed.data.condition === "cart_only" || parsed.data.condition === "loose";
     const item: QuickAddLookupResultItem = {

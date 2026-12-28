@@ -143,6 +143,83 @@ async function fetchImageUrl(fileTitle: string): Promise<string | null> {
   return pages[0]?.imageinfo?.[0]?.url ?? null;
 }
 
+const SOFTWARE_LIST_TITLE = "List of Family Computer software";
+const SOFTWARE_LIST_TTL_MS = 60 * 60 * 1000;
+let cachedSoftwareList: { wikitext: string; expiresAt: number } | null = null;
+
+export function parseFamiWikiSoftwareListRow(
+  listWikitext: string,
+  code: string,
+): FamiWikiGameResult | null {
+  const normalizedCode = code.trim().toUpperCase();
+  const codeRe = new RegExp(`\\b${normalizedCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  const rows = listWikitext.split(/\n\|-/);
+
+  for (const row of rows) {
+    if (!codeRe.test(row)) continue;
+    const cells = row
+      .split(/\|\|/)
+      .map((c) => c.replace(/^\s*\|\s*/, "").trim());
+    if (cells.length < 6) continue;
+    const rawTitle = stripWikiMarkup(cells[0] ?? "");
+    const rawAlt = stripWikiMarkup(cells[1] ?? "");
+    const dev = stripWikiMarkup(cells[2] ?? "") || null;
+    const pub = stripWikiMarkup(cells[3] ?? "") || null;
+    const rel = stripWikiMarkup(cells[4] ?? "") || null;
+    if (!rawTitle) continue;
+    return {
+      title: rawTitle,
+      japaneseName: null,
+      altName: rawAlt && rawAlt !== "---" && rawAlt !== rawTitle ? rawAlt : null,
+      codes: [normalizedCode],
+      developer: dev && dev !== "---" ? dev : null,
+      publisher: pub && pub !== "---" ? pub : null,
+      releaseDate: rel && rel !== "---" ? rel : null,
+      boxArtFile: null,
+      cartridgeFile: null,
+      coverUrl: null,
+      cartridgeUrl: null,
+      pageTitle: SOFTWARE_LIST_TITLE,
+    };
+  }
+  return null;
+}
+
+async function fetchSoftwareListWikitext(): Promise<string | null> {
+  if (cachedSoftwareList && cachedSoftwareList.expiresAt > Date.now()) {
+    return cachedSoftwareList.wikitext;
+  }
+  const pageUrl = new URL(FAMIWIKI_API);
+  pageUrl.searchParams.set("action", "query");
+  pageUrl.searchParams.set("titles", SOFTWARE_LIST_TITLE);
+  pageUrl.searchParams.set("prop", "revisions");
+  pageUrl.searchParams.set("rvprop", "content");
+  pageUrl.searchParams.set("rvslots", "main");
+  pageUrl.searchParams.set("format", "json");
+
+  const res = await fetch(pageUrl.toString(), {
+    headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    query?: {
+      pages?: Record<
+        string,
+        { revisions?: Array<{ slots?: { main?: { "*"?: string } } }> }
+      >;
+    };
+  };
+  const page = Object.values(data.query?.pages ?? {})[0];
+  const wikitext = page?.revisions?.[0]?.slots?.main?.["*"] ?? null;
+  if (wikitext) {
+    cachedSoftwareList = {
+      wikitext,
+      expiresAt: Date.now() + SOFTWARE_LIST_TTL_MS,
+    };
+  }
+  return wikitext;
+}
+
 export async function lookupFamiWikiByCode(
   code: string,
 ): Promise<FamiWikiGameResult | null> {
@@ -165,55 +242,60 @@ export async function lookupFamiWikiByCode(
   const searchData = (await searchRes.json()) as {
     query?: { search?: Array<{ title: string }> };
   };
-  const candidateTitles = (searchData.query?.search ?? [])
-    .map((s) => s.title)
-    .filter((t) => !/^List of\b/i.test(t));
+  const allTitles = (searchData.query?.search ?? []).map((s) => s.title);
+  const candidateTitles = allTitles.filter((t) => !/^List of\b/i.test(t));
 
-  if (candidateTitles.length === 0) return null;
+  if (candidateTitles.length > 0) {
+    const pageUrl = new URL(FAMIWIKI_API);
+    pageUrl.searchParams.set("action", "query");
+    pageUrl.searchParams.set("titles", candidateTitles.join("|"));
+    pageUrl.searchParams.set("prop", "revisions");
+    pageUrl.searchParams.set("rvprop", "content");
+    pageUrl.searchParams.set("rvslots", "main");
+    pageUrl.searchParams.set("format", "json");
 
-  const pageUrl = new URL(FAMIWIKI_API);
-  pageUrl.searchParams.set("action", "query");
-  pageUrl.searchParams.set("titles", candidateTitles.join("|"));
-  pageUrl.searchParams.set("prop", "revisions");
-  pageUrl.searchParams.set("rvprop", "content");
-  pageUrl.searchParams.set("rvslots", "main");
-  pageUrl.searchParams.set("format", "json");
+    const pageRes = await fetch(pageUrl.toString(), {
+      headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
+    });
+    if (pageRes.ok) {
+      const pageData = (await pageRes.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              title?: string;
+              revisions?: Array<{ slots?: { main?: { "*"?: string } } }>;
+            }
+          >;
+        };
+      };
 
-  const pageRes = await fetch(pageUrl.toString(), {
-    headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
-  });
-  if (!pageRes.ok) return null;
+      const pages = Object.values(pageData.query?.pages ?? {});
+      for (const page of pages) {
+        const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
+        if (!wikitext) continue;
+        const parsed = parseFamiWikiInfobox(wikitext, normalizedCode);
+        if (!parsed.codes.includes(normalizedCode)) continue;
 
-  const pageData = (await pageRes.json()) as {
-    query?: {
-      pages?: Record<
-        string,
-        {
-          title?: string;
-          revisions?: Array<{ slots?: { main?: { "*"?: string } } }>;
-        }
-      >;
-    };
-  };
+        const [boxUrl, cartUrl] = await Promise.all([
+          parsed.boxArtFile ? fetchImageUrl(parsed.boxArtFile) : Promise.resolve(null),
+          parsed.cartridgeFile ? fetchImageUrl(parsed.cartridgeFile) : Promise.resolve(null),
+        ]);
+        return {
+          ...parsed,
+          title: parsed.title || page.title || normalizedCode,
+          coverUrl: boxUrl ?? cartUrl,
+          cartridgeUrl: cartUrl ?? boxUrl,
+          pageTitle: page.title ?? parsed.title,
+        };
+      }
+    }
+  }
 
-  const pages = Object.values(pageData.query?.pages ?? {});
-  for (const page of pages) {
-    const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
-    if (!wikitext) continue;
-    const parsed = parseFamiWikiInfobox(wikitext, normalizedCode);
-    if (!parsed.codes.includes(normalizedCode)) continue;
-
-    const [boxUrl, cartUrl] = await Promise.all([
-      parsed.boxArtFile ? fetchImageUrl(parsed.boxArtFile) : Promise.resolve(null),
-      parsed.cartridgeFile ? fetchImageUrl(parsed.cartridgeFile) : Promise.resolve(null),
-    ]);
-    return {
-      ...parsed,
-      title: parsed.title || page.title || normalizedCode,
-      coverUrl: boxUrl ?? cartUrl,
-      cartridgeUrl: cartUrl ?? boxUrl,
-      pageTitle: page.title ?? parsed.title,
-    };
+  // Fallback: check the master "List of Family Computer software" table (e.g. CAP-DW)
+  const listWikitext = await fetchSoftwareListWikitext();
+  if (listWikitext) {
+    return parseFamiWikiSoftwareListRow(listWikitext, normalizedCode);
   }
 
   return null;

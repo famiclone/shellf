@@ -320,6 +320,13 @@ export function getItemCover(item: Item | Game): string | null {
     (m) => m.type === "box" && m.source === "scraped",
   );
   if (scrapedBox) return api.getMediaUrl(item.id, scrapedBox.id);
+
+  const media = item.scrapedMetadata?.media;
+  const wantsCartArt =
+    item.condition === "cart_only" || item.condition === "loose";
+  const conditionCover = wantsCartArt ? media?.support2dUrl : media?.box2dUrl;
+  if (conditionCover) return conditionCover;
+
   if (!item.isOwned && item.scrapedMetadata?.coverUrl) {
     return item.scrapedMetadata.coverUrl;
   }

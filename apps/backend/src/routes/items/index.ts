@@ -264,8 +264,8 @@ itemRoutes.patch("/:id", async (c) => {
       const wantsCartArt =
         itemData.condition === "cart_only" || itemData.condition === "loose";
       const nextCover = wantsCartArt
-        ? existing.media.support2D
-        : existing.media.box2D;
+        ? existing.media.support2dUrl
+        : existing.media.box2dUrl;
       if (nextCover && nextCover !== existing.coverUrl) {
         scrapedPatch.coverUrl = nextCover;
       }
