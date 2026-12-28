@@ -64,10 +64,11 @@ export function QuickAddByCode() {
   });
 
   const lookupMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (opts?: { force?: boolean }) =>
       api.quickLookupCodes({
         raw,
         defaultCondition,
+        ...(opts?.force ? { force: true } : {}),
       }),
     onSuccess: (data) => {
       setResults(data.items);
@@ -422,7 +423,7 @@ export function QuickAddByCode() {
             type="button"
             className="btn-primary with-icon quick-add-submit"
             disabled={!raw.trim() || lookupMutation.isPending}
-            onClick={() => lookupMutation.mutate()}
+            onClick={() => lookupMutation.mutate(undefined)}
           >
             <MagnifyingGlassIcon weight="bold" aria-hidden />
             {lookupMutation.isPending ? "Looking up…" : "Look up codes"}
@@ -434,7 +435,7 @@ export function QuickAddByCode() {
             type="button"
             className="btn-secondary with-icon quick-add-submit"
             disabled={!raw.trim()}
-            onClick={() => lookupMutation.mutate()}
+            onClick={() => lookupMutation.mutate({ force: true })}
           >
             <MagnifyingGlassIcon aria-hidden />
             Re-scan codes

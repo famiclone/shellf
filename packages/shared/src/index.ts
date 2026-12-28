@@ -409,6 +409,13 @@ export function catalogIdSerialVariants(value: string | null | undefined): strin
   const compact = upper.match(/^([A-Z]{2,4})([0-9][0-9-]*)$/);
   if (compact) out.add(`${compact[1]}-${compact[2]}`);
 
+  for (const variant of [...out]) {
+    const strippedRegion = variant.replace(/-(?:JPN|JP|USA|US|EUR|EU|PAL|ASI|KOR|J|E)$/i, "");
+    if (strippedRegion && strippedRegion !== variant) {
+      out.add(strippedRegion);
+    }
+  }
+
   return [...out];
 }
 

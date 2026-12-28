@@ -2,6 +2,10 @@ import type { ScrapedMedia } from "@shellf/shared";
 import { lookupFamiWikiByCode, lookupFamiWikiByTitle } from "./famiwiki";
 import { isIgdbConfigured, lookupIgdbByTitle } from "./igdb";
 import type { ScreenScraperResult } from "./screenscraper";
+import {
+  isSuperFamicomCode,
+  lookupSuperFamicomByCode,
+} from "./superfamicom";
 
 export interface EnrichableItem {
   id: number;
@@ -134,7 +138,22 @@ export async function enrichMetadataWithFallbacks(
         })
     : null;
 
-  if (!ssResult && !igdbHit && !wikiHit) {
+  const shouldTrySfc =
+    Boolean(item.catalogId) &&
+    (isSuperFamicomCode(item.catalogId!) || item.group?.slug === "snes") &&
+    ((!ssResult && !igdbHit) || stillMissingAnyMeta);
+
+  const sfcHit = shouldTrySfc
+    ? await lookupSuperFamicomByCode(item.catalogId!).catch((err) => {
+        console.warn(
+          "[metadata-enricher] SuperFamicom failed:",
+          err instanceof Error ? err.message : err,
+        );
+        return null;
+      })
+    : null;
+
+  if (!ssResult && !igdbHit && !wikiHit && !sfcHit) {
     return null;
   }
 
@@ -156,6 +175,7 @@ export async function enrichMetadataWithFallbacks(
     screenshotUrl:
       ssResult?.media?.screenshotUrl ??
       igdbHit?.screenshots[0] ??
+      sfcHit?.screenshotUrl ??
       existing?.media?.screenshotUrl ??
       null,
     titleScreenUrl:
@@ -178,7 +198,9 @@ export async function enrichMetadataWithFallbacks(
     ssResult?.externalId ??
     igdbHit?.externalId ??
     existing?.externalId ??
-    `famiwiki:${wikiHit?.pageTitle ?? item.catalogId ?? item.id}`;
+    (sfcHit
+      ? `superfamicom:${item.catalogId}`
+      : `famiwiki:${wikiHit?.pageTitle ?? item.catalogId ?? item.id}`);
 
   return {
     source,
@@ -187,18 +209,21 @@ export async function enrichMetadataWithFallbacks(
       ssResult?.title ??
       igdbHit?.title ??
       wikiHit?.title ??
+      sfcHit?.title ??
       existing?.title ??
       item.title,
     altTitle:
       ssResult?.altTitle ??
       igdbHit?.altTitle ??
       wikiHit?.japaneseName ??
+      sfcHit?.japaneseName ??
       item.altTitle ??
       null,
     description:
       ssResult?.description ??
       igdbHit?.description ??
       wikiHit?.description ??
+      sfcHit?.description ??
       existing?.description ??
       null,
     coverUrl,
@@ -212,19 +237,23 @@ export async function enrichMetadataWithFallbacks(
       ssResult?.publisher ??
       igdbHit?.publisher ??
       wikiHit?.publisher ??
+      sfcHit?.publisher ??
       existing?.publisher ??
       null,
     releaseDate:
       ssResult?.releaseDate ??
       igdbHit?.releaseDate ??
       wikiHit?.releaseDate ??
+      sfcHit?.releaseDate ??
       existing?.releaseDate ??
       null,
     players: ssResult?.players ?? existing?.players ?? null,
     rating: ssResult?.rating ?? igdbHit?.rating ?? existing?.rating ?? null,
     genres: ssResult?.genres?.length
       ? ssResult.genres
-      : (igdbHit?.genres ?? []),
+      : igdbHit?.genres?.length
+        ? igdbHit.genres
+        : (sfcHit?.genres ?? []),
     media: mergedMedia,
     detectedRegion: ssResult?.detectedRegion ?? null,
     rawPayload: ssResult?.rawPayload ?? {},

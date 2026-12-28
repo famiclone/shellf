@@ -266,7 +266,11 @@ export const api = {
     request<{ cancelled: number }>("/items/cancel-scrape-queue", {
       method: "POST",
     }),
-  quickLookupCodes: (data: { raw: string; defaultCondition: GameCondition }) =>
+  quickLookupCodes: (data: {
+    raw: string;
+    defaultCondition: GameCondition;
+    force?: boolean;
+  }) =>
     request<{ items: QuickAddLookupResultItem[] }>("/items/quick-lookup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
