@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   normalizeCatalogId,
@@ -8,8 +8,9 @@ import {
   type Region,
 } from "@shellf/shared";
 import { db } from "../../db";
-import { groups, items, scrapedMetadata } from "../../db/schema";
+import { groups, items, kinds, scrapedMetadata, scrapeQueue } from "../../db/schema";
 import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
+import { enqueueScrapeJob } from "../../lib/scrape-queue";
 import {
   isRemoteHttpUrl,
   localizeScrapedMedia,
@@ -218,6 +219,63 @@ export const scrapeRoutes = new Hono();
 scrapeRoutes.post("/localize-media", async (c) => {
   const result = await localizeAllRemoteScrapedMedia();
   return c.json(result);
+});
+
+scrapeRoutes.post("/enqueue-missing-metadata", async (c) => {
+  const allItems = await db
+    .select({
+      id: items.id,
+      kindId: items.kindId,
+    })
+    .from(items);
+  const allKinds = await db.select().from(kinds);
+  const scrapableKindIds = new Set(
+    allKinds
+      .filter((k) => Boolean(k.features?.scrape))
+      .map((k) => k.id),
+  );
+
+  const metaRows = await db
+    .select({
+      itemId: scrapedMetadata.itemId,
+      source: scrapedMetadata.source,
+      externalId: scrapedMetadata.externalId,
+      description: scrapedMetadata.description,
+      media: scrapedMetadata.media,
+    })
+    .from(scrapedMetadata);
+  const metaByItem = new Map(metaRows.map((m) => [m.itemId, m]));
+
+  const activeJobs = await db
+    .select({ itemId: scrapeQueue.itemId })
+    .from(scrapeQueue)
+    .where(inArray(scrapeQueue.status, ["pending", "processing"]));
+  const activeItemIds = new Set(activeJobs.map((j) => j.itemId));
+
+  let queued = 0;
+  let skipped = 0;
+
+  for (const row of allItems) {
+    if (!scrapableKindIds.has(row.kindId) || activeItemIds.has(row.id)) {
+      skipped++;
+      continue;
+    }
+    const meta = metaByItem.get(row.id);
+    const hasCompleteMeta =
+      meta &&
+      (meta.source === "screenscraper" || meta.source === "igdb") &&
+      Boolean(meta.externalId) &&
+      Boolean(meta.media?.box2dUrl || meta.media?.support2dUrl);
+    if (hasCompleteMeta) {
+      skipped++;
+      continue;
+    }
+
+    await enqueueScrapeJob({ itemId: row.id });
+    queued++;
+  }
+
+  return c.json({ queued, skipped });
 });
 
 scrapeRoutes.post("/scrape-preview", async (c) => {

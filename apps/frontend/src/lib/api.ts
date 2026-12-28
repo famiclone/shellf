@@ -254,6 +254,10 @@ export const api = {
     request<{ checked: number; updated: number }>("/items/localize-media", {
       method: "POST",
     }),
+  enqueueMissingMetadata: () =>
+    request<{ queued: number; skipped: number }>("/items/enqueue-missing-metadata", {
+      method: "POST",
+    }),
   quickLookupCodes: (data: { raw: string; defaultCondition: GameCondition }) =>
     request<{ items: QuickAddLookupResultItem[] }>("/items/quick-lookup", {
       method: "POST",

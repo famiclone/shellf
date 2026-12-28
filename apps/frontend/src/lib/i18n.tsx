@@ -64,6 +64,9 @@ const en = {
   "settings.scraperCacheMedia": "Cache images locally",
   "settings.scraperCachingMedia": "Caching images…",
   "settings.scraperCacheResult": "Cached {updated} of {checked} items with remote images.",
+  "settings.scraperEnqueueMetadata": "Fetch missing metadata",
+  "settings.scraperEnqueuingMetadata": "Queueing metadata…",
+  "settings.scraperEnqueueResult": "Queued {queued} items for background scraping (skipped {skipped}).",
   "settings.libraryHint":
     "Absolute path to a folder with platform subfolders (gb, gbc, gba, fc, psx, …). Put ROMs in the platform folder; optional saves/ (.srm/.sav) and hacks/ (.ips/.bps) match by game name (or a subfolder named like the ROM). Files stay on disk. Scans on startup and every minute. ROMS_DIR env is used if path is empty.",
   "settings.libraryPath": "Library path",
@@ -387,6 +390,9 @@ const uk: Messages = {
   "settings.scraperCacheMedia": "Зберегти зображення в кеш",
   "settings.scraperCachingMedia": "Збереження в кеш…",
   "settings.scraperCacheResult": "Збережено {updated} із {checked} айтемів із зовнішніми зображеннями.",
+  "settings.scraperEnqueueMetadata": "Підвантажити метадані в фоні",
+  "settings.scraperEnqueuingMetadata": "Додавання в чергу…",
+  "settings.scraperEnqueueResult": "Додано {queued} айтемів у фонову чергу (пропущено {skipped}).",
   "settings.libraryHint":
     "Абсолютний шлях до папки з підпапками платформ (gb, gbc, gba, fc, psx, …). ROM — у папці платформи; опційно saves/ (.srm/.sav) і hacks/ (.ips/.bps) прив’язуються за назвою гри (або підпапкою з такою назвою). Файли лишаються на диску. Скан при старті та щохвилини. Якщо шлях порожній — використовується ROMS_DIR.",
   "settings.libraryPath": "Шлях до бібліотеки",

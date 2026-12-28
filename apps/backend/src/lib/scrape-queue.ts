@@ -27,6 +27,7 @@ import {
   ScreenScraperError,
   type ScreenScraperResult,
 } from "./screenscraper";
+import { localizeScrapedMedia } from "./scraped-media-cache";
 import {
   clearPatchedCache,
   deleteItemFiles,
@@ -241,18 +242,27 @@ async function applyScrapedResultToItem(
   result: ScreenScraperResult,
 ): Promise<void> {
   const now = new Date().toISOString();
+  const wantsCartArt =
+    item.condition === "cart_only" || item.condition === "loose";
+  const nextCoverUrl = wantsCartArt
+    ? (result.media?.support2dUrl ?? result.coverUrl)
+    : (result.coverUrl ?? result.media?.support2dUrl ?? null);
+  const localized = await localizeScrapedMedia(item.id, {
+    coverUrl: nextCoverUrl,
+    media: result.media,
+  });
   const metadataValues = {
     source: "screenscraper" as const,
     externalId: result.externalId,
     title: result.title,
     description: result.description,
-    coverUrl: result.coverUrl,
+    coverUrl: localized.coverUrl,
     developer: result.developer,
     publisher: result.publisher,
     releaseDate: result.releaseDate,
     players: result.players,
     rating: result.rating,
-    media: result.media,
+    media: localized.media ?? result.media,
     rawPayload: result.rawPayload,
     syncedAt: now,
   };

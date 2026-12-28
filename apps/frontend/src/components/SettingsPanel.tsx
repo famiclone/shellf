@@ -54,6 +54,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<RomLibraryScanResult | null>(null);
   const [cacheResult, setCacheResult] = useState<{ checked: number; updated: number } | null>(null);
+  const [enqueueResult, setEnqueueResult] = useState<{ queued: number; skipped: number } | null>(null);
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ["settings"],
@@ -105,6 +106,18 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       queryClient.invalidateQueries({ queryKey: ["items"] });
       queryClient.invalidateQueries({ queryKey: ["item"] });
       queryClient.invalidateQueries({ queryKey: ["groups"] });
+    },
+    onError: (err) => {
+      setScraperError(err instanceof Error ? err.message : t("common.requestError"));
+    },
+  });
+
+  const enqueueMetadataMutation = useMutation({
+    mutationFn: api.enqueueMissingMetadata,
+    onSuccess: (result) => {
+      setEnqueueResult(result);
+      setScraperError(null);
+      queryClient.invalidateQueries({ queryKey: ["importQueue"] });
     },
     onError: (err) => {
       setScraperError(err instanceof Error ? err.message : t("common.requestError"));
@@ -373,13 +386,33 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                       })}
                     </p>
                   )}
-                  <div className="actions" style={{ gap: "0.5rem" }}>
+                  {enqueueResult && (
+                    <p className="settings-hint">
+                      {t("settings.scraperEnqueueResult", {
+                        queued: enqueueResult.queued,
+                        skipped: enqueueResult.skipped,
+                      })}
+                    </p>
+                  )}
+                  <div className="actions" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
                     <button
                       type="submit"
                       className="btn-primary"
                       disabled={saveMutation.isPending}
                     >
                       {saveMutation.isPending ? t("common.saving") : t("common.save")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={
+                        enqueueMetadataMutation.isPending || saveMutation.isPending
+                      }
+                      onClick={() => enqueueMetadataMutation.mutate()}
+                    >
+                      {enqueueMetadataMutation.isPending
+                        ? t("settings.scraperEnqueuingMetadata")
+                        : t("settings.scraperEnqueueMetadata")}
                     </button>
                     <button
                       type="button"
