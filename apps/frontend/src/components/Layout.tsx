@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   FolderSimplePlusIcon,
   GameControllerIcon,
   GearIcon,
   HouseIcon,
+  ListIcon,
   PlusIcon,
   StackIcon,
   TagIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useI18n } from "../lib/i18n";
@@ -17,8 +19,13 @@ import "./Layout.css";
 function LayoutShell() {
   const location = useLocation();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { t } = useI18n();
   const { openDrawer, activeBadgeCount } = useBulkImport();
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
 
   const nav = [
     { to: "/", label: t("nav.home"), icon: HouseIcon },
@@ -29,13 +36,45 @@ function LayoutShell() {
 
   return (
     <div className="layout" style={{ width: "100%" }}>
-      <aside className="sidebar">
+      <header className="mobile-topbar">
+        <Link to="/" className="mobile-topbar-logo">
+          <span className="logo-icon" aria-hidden>
+            <GameControllerIcon weight="fill" />
+          </span>
+          <span className="logo-text">Shellf</span>
+        </Link>
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          aria-label="Toggle navigation"
+          aria-expanded={mobileNavOpen}
+          onClick={() => setMobileNavOpen((open) => !open)}
+        >
+          <ListIcon aria-hidden />
+        </button>
+      </header>
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside className={mobileNavOpen ? "sidebar is-open" : "sidebar"}>
         <div className="sidebar-top">
           <div className="logo">
             <span className="logo-icon" aria-hidden>
               <GameControllerIcon weight="fill" />
             </span>
             <span className="logo-text">Shellf</span>
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              aria-label="Close navigation"
+              onClick={() => setMobileNavOpen(false)}
+            >
+              <XIcon aria-hidden />
+            </button>
           </div>
           <nav>
             {nav.map((item) => {
@@ -85,7 +124,10 @@ function LayoutShell() {
           <button
             type="button"
             className="nav-link settings-btn"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setMobileNavOpen(false);
+              setSettingsOpen(true);
+            }}
           >
             <GearIcon weight={settingsOpen ? "fill" : "regular"} aria-hidden />
             {t("nav.settings")}

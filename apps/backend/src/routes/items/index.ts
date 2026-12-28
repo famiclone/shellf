@@ -142,6 +142,7 @@ itemRoutes.post("/", async (c) => {
       purchasePrice: parsed.data.purchasePrice ?? null,
       purchaseDate: parsed.data.purchaseDate ?? null,
       catalogId: normalizeCatalogId(parsed.data.catalogId),
+      altTitle: parsed.data.altTitle?.trim() || null,
       groupId,
       kindId,
       isPirate: parsed.data.isPirate ?? false,
@@ -214,6 +215,9 @@ itemRoutes.patch("/:id", async (c) => {
   if (itemData.catalogId !== undefined) {
     patchValues.catalogId = normalizeCatalogId(itemData.catalogId);
   }
+  if (itemData.altTitle !== undefined) {
+    patchValues.altTitle = itemData.altTitle?.trim() || null;
+  }
   if (itemData.coverRotation !== undefined) {
     patchValues.coverRotation = itemData.coverRotation;
   }
@@ -239,7 +243,12 @@ itemRoutes.patch("/:id", async (c) => {
     await syncItemTags(id, resolvedTagIds);
   }
 
-  if (marketPrice !== undefined || description !== undefined || coverUrl !== undefined) {
+  if (
+    marketPrice !== undefined ||
+    description !== undefined ||
+    coverUrl !== undefined ||
+    itemData.condition !== undefined
+  ) {
     const existing = await db.query.scrapedMetadata.findFirst({
       where: eq(scrapedMetadata.itemId, id),
     });
@@ -249,18 +258,31 @@ itemRoutes.patch("/:id", async (c) => {
       scrapedPatch.marketPriceSyncedAt = new Date().toISOString();
     }
     if (description !== undefined) scrapedPatch.description = description;
-    if (coverUrl !== undefined) scrapedPatch.coverUrl = coverUrl;
+    if (coverUrl !== undefined) {
+      scrapedPatch.coverUrl = coverUrl;
+    } else if (itemData.condition !== undefined && existing?.media) {
+      const wantsCartArt =
+        itemData.condition === "cart_only" || itemData.condition === "loose";
+      const nextCover = wantsCartArt
+        ? existing.media.support2D
+        : existing.media.box2D;
+      if (nextCover && nextCover !== existing.coverUrl) {
+        scrapedPatch.coverUrl = nextCover;
+      }
+    }
 
-    if (existing) {
-      await db
-        .update(scrapedMetadata)
-        .set(scrapedPatch)
-        .where(eq(scrapedMetadata.itemId, id));
-    } else {
-      await db.insert(scrapedMetadata).values({
-        itemId: id,
-        ...scrapedPatch,
-      });
+    if (Object.keys(scrapedPatch).length > 0) {
+      if (existing) {
+        await db
+          .update(scrapedMetadata)
+          .set(scrapedPatch)
+          .where(eq(scrapedMetadata.itemId, id));
+      } else {
+        await db.insert(scrapedMetadata).values({
+          itemId: id,
+          ...scrapedPatch,
+        });
+      }
     }
   }
 

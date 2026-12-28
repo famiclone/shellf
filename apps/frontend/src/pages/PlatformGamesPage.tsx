@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   FloppyDiskIcon,
   FolderSimplePlusIcon,
@@ -125,6 +126,18 @@ export function PlatformGamesPage() {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [allGroupItems, items, activeTag]);
 
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !updateMutation.isPending) {
+        setEditing(false);
+        setFormError("");
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [editing, updateMutation.isPending]);
+
   function startEdit() {
     if (!group) return;
     setName(group.name);
@@ -166,12 +179,10 @@ export function PlatformGamesPage() {
           </p>
         </div>
         <div className="actions">
-          {!editing && (
-            <button type="button" className="btn-secondary with-icon" onClick={startEdit}>
-              <PencilSimpleIcon aria-hidden />
-              {t("platformGames.edit")}
-            </button>
-          )}
+          <button type="button" className="btn-secondary with-icon" onClick={startEdit}>
+            <PencilSimpleIcon aria-hidden />
+            {t("platformGames.edit")}
+          </button>
           {supportsRom && (
             <button
               type="button"
@@ -183,70 +194,109 @@ export function PlatformGamesPage() {
             </button>
           )}
           <Link to="/items/new" className="btn-primary with-icon">
-            <PlusIcon aria-hidden />
+            <PlusIcon weight="bold" aria-hidden />
             {t("platformGames.addGame")}
           </Link>
         </div>
       </header>
 
-      {editing && (
-        <form className="card" style={{ maxWidth: 520, marginBottom: "1.5rem" }} onSubmit={handleSave}>
-          <div className="form-group">
-            <label>{t("platforms.createName")}</label>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t("platforms.createNamePlaceholder")}
-            />
-          </div>
-          <div className="form-group">
-            <label>{t("platforms.createKind")}</label>
-            <select
-              value={kindId}
-              onChange={(e) => setKindId(e.target.value ? Number(e.target.value) : "")}
-              required
-            >
-              <option value="">{t("platforms.createKindRequired")}</option>
-              {kinds?.map((kind) => (
-                <option key={kind.id} value={kind.id}>
-                  {kind.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label>{t("platforms.createEmulatorCore")}</label>
-            <input
-              value={emulatorCore}
-              onChange={(e) => setEmulatorCore(e.target.value)}
-              placeholder="nes"
-            />
-          </div>
-          <div className="actions">
-            <button
-              type="submit"
-              className="btn-primary with-icon"
-              disabled={updateMutation.isPending}
-            >
-              <FloppyDiskIcon aria-hidden />
-              {updateMutation.isPending ? t("common.saving") : t("common.save")}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary with-icon"
-              onClick={() => {
+      {editing &&
+        createPortal(
+          <div
+            className="confirm-overlay"
+            role="presentation"
+            onClick={() => {
+              if (!updateMutation.isPending) {
                 setEditing(false);
                 setFormError("");
-              }}
-              disabled={updateMutation.isPending}
+              }
+            }}
+          >
+            <form
+              className="confirm-dialog card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-group-title"
+              style={{ maxWidth: 480, width: "100%" }}
+              onClick={(event) => event.stopPropagation()}
+              onSubmit={handleSave}
             >
-              <XIcon aria-hidden />
-              {t("common.cancel")}
-            </button>
-          </div>
-          {formError && <p className="error">{formError}</p>}
-        </form>
-      )}
+              <div className="section-card-header" style={{ marginBottom: "1rem" }}>
+                <h3 id="edit-group-title" style={{ margin: 0 }}>
+                  {t("platformGames.edit")}
+                </h3>
+                <button
+                  type="button"
+                  className="bulk-icon-btn"
+                  aria-label={t("common.cancel")}
+                  disabled={updateMutation.isPending}
+                  onClick={() => {
+                    setEditing(false);
+                    setFormError("");
+                  }}
+                >
+                  <XIcon aria-hidden />
+                </button>
+              </div>
+              <div className="form-group">
+                <label>{t("platforms.createName")}</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t("platforms.createNamePlaceholder")}
+                  autoFocus
+                />
+              </div>
+              <div className="form-group">
+                <label>{t("platforms.createKind")}</label>
+                <select
+                  value={kindId}
+                  onChange={(e) => setKindId(e.target.value ? Number(e.target.value) : "")}
+                  required
+                >
+                  <option value="">{t("platforms.createKindRequired")}</option>
+                  {kinds?.map((kind) => (
+                    <option key={kind.id} value={kind.id}>
+                      {kind.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>{t("platforms.createEmulatorCore")}</label>
+                <input
+                  value={emulatorCore}
+                  onChange={(e) => setEmulatorCore(e.target.value)}
+                  placeholder="nes"
+                />
+              </div>
+              {formError && <p className="error">{formError}</p>}
+              <div className="confirm-dialog-actions">
+                <button
+                  type="button"
+                  className="btn-secondary with-icon"
+                  onClick={() => {
+                    setEditing(false);
+                    setFormError("");
+                  }}
+                  disabled={updateMutation.isPending}
+                >
+                  <XIcon aria-hidden />
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary with-icon"
+                  disabled={updateMutation.isPending}
+                >
+                  <FloppyDiskIcon aria-hidden />
+                  {updateMutation.isPending ? t("common.saving") : t("common.save")}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
 
       <div className="tag-filter-bar tag-filter-bar--compact">
         <OwnershipFilterTabs

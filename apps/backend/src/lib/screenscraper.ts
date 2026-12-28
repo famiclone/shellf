@@ -76,6 +76,7 @@ async function getConfig(): Promise<ScreenScraperConfig | null> {
 export interface ScreenScraperResult {
   externalId: string;
   title: string | null;
+  altTitle?: string | null;
   description: string | null;
   coverUrl: string | null;
   genres: string[];
@@ -272,6 +273,27 @@ export function selectRegionalTitle(
   }
   const any = noms.find((n) => n.text?.trim());
   return any?.text?.trim() ?? fallback ?? null;
+}
+
+export function selectJapaneseTitle(
+  noms: SsName[],
+  mainTitle?: string | null,
+): string | null {
+  for (const n of noms) {
+    const codes = String(n.region ?? n.langue ?? "")
+      .split(/[,|;/]/)
+      .map((p) => normalizeSsRegionCode(p))
+      .filter(Boolean);
+    const text = n.text?.trim();
+    if (!text) continue;
+    if (codes.includes("jp")) {
+      if (mainTitle && text.toLowerCase() === mainTitle.trim().toLowerCase()) {
+        continue;
+      }
+      return text;
+    }
+  }
+  return null;
 }
 
 /** ScreenScraper often returns a single object instead of a one-element array. */
@@ -518,6 +540,10 @@ export function parseJeuToResult(
     locale,
     typeof jeu.nom === "string" ? jeu.nom : null,
   );
+  const altTitle =
+    effectiveRegion === "NTSC-J" || detectedRegion === "NTSC-J"
+      ? selectJapaneseTitle(noms, title)
+      : null;
 
   const description =
     (locale === "uk" ? synopsis.find((s) => s.langue === "uk")?.text : undefined) ??
@@ -599,6 +625,7 @@ export function parseJeuToResult(
   return {
     externalId: id,
     title,
+    altTitle,
     description,
     coverUrl,
     genres: parseGenres(jeu, locale ?? undefined),

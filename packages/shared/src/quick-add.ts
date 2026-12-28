@@ -19,6 +19,7 @@ export interface QuickAddLookupResultItem {
   status: "ready" | "duplicate" | "not_found";
   condition: GameCondition;
   title: string | null;
+  altTitle: string | null;
   groupId: number | null;
   groupSlug: string | null;
   groupName: string | null;
@@ -27,6 +28,8 @@ export interface QuickAddLookupResultItem {
   description: string | null;
   genres: string[];
   coverUrl: string | null;
+  boxCoverUrl?: string | null;
+  cartCoverUrl?: string | null;
   existingItemId: number | null;
   error: string | null;
 }
@@ -67,8 +70,8 @@ const SERIAL_RULES: SerialRule[] = [
   { pattern: /^DMG-/i, groupSlug: "gb", region: null },
   // Nintendo 64
   { pattern: /^NUS-/i, groupSlug: "n64", region: null },
-  // NES / Famicom
-  { pattern: /^HVC-/i, groupSlug: "famicom", region: "NTSC-J" },
+  // NES / Famicom (including third-party FC prefixes like SQF-*, FMC-*)
+  { pattern: /^(HVC|FMC|SQF)-/i, groupSlug: "famicom", region: "NTSC-J" },
   { pattern: /^NES-/i, groupSlug: "nes", region: null },
   // Mega Drive / Genesis
   { pattern: /^(GM|T-\d)/i, groupSlug: "megadrive", region: null },
@@ -94,7 +97,11 @@ function inferRegionFromBarcode(digits: string): Region | null {
 }
 
 export function detectCodeInfo(rawCode: string): DetectedCodeInfo {
-  const cleaned = rawCode.trim().toUpperCase().replace(/\s+/g, "-");
+  const cleaned = rawCode
+    .trim()
+    .replace(/^[-–—*•:\s]+|[-–—*•:\s.]+$/g, "")
+    .toUpperCase()
+    .replace(/\s+/g, "-");
   const digitsOnly = cleaned.replace(/-/g, "");
   if (/^\d{8}$|^\d{12}$|^\d{13}$/.test(digitsOnly)) {
     return {
@@ -137,7 +144,11 @@ export function parseQuickAddInput(
   const results: QuickAddEntry[] = [];
 
   for (const chunk of chunks) {
-    const tokens = chunk.split(/\s+/).filter(Boolean);
+    const stripped = chunk
+      .replace(/^\s*(?:[-–—*•+]+|\d+[.)])\s*/, "")
+      .replace(/[-–—*•:\s.]+$/, "")
+      .trim();
+    const tokens = stripped.split(/\s+/).filter(Boolean);
     if (tokens.length === 0) continue;
 
     let condition = defaultCondition;

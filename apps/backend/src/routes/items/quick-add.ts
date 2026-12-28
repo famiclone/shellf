@@ -19,6 +19,8 @@ import {
   lookupByTitle,
 } from "../../lib/screenscraper";
 import { syncItemTags } from "../../lib/tags";
+import { getItemOr404 } from "./helpers";
+import { saveScreenScraperResult, scrapeItemFromSources } from "./scrape";
 
 const quickLookupSchema = z.object({
   raw: z.string().min(1),
@@ -32,6 +34,7 @@ const quickAddBatchSchema = z.object({
       z.object({
         code: z.string().min(1),
         title: z.string().min(1),
+        altTitle: z.string().nullable().optional(),
         groupId: z.number().int().positive(),
         region: z.enum(REGIONS).nullable().optional(),
         condition: z.enum(GAME_CONDITIONS).default("cib"),
@@ -104,6 +107,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         status: "duplicate",
         condition: (dup.condition as QuickAddLookupResultItem["condition"]) ?? entry.condition,
         title: dup.title,
+        altTitle: null,
         groupId: dup.groupId,
         groupSlug: grp?.slug ?? null,
         groupName: grp?.name ?? null,
@@ -166,6 +170,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           status: "not_found",
           condition: entry.condition,
           title: null,
+          altTitle: null,
           groupId: matchedGroup?.id ?? null,
           groupSlug: matchedGroup?.slug ?? entry.groupSlug,
           groupName: matchedGroup?.name ?? null,
@@ -184,19 +189,23 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         continue;
       }
 
+      const boxCoverUrl =
+        ssHit?.coverUrl ?? wikiHit?.coverUrl ?? null;
+      const cartCoverUrl =
+        ssHit?.media?.support2D ?? wikiHit?.cartridgeUrl ?? null;
       const wantsCartArt =
         entry.condition === "cart_only" || entry.condition === "loose";
       const selectedCoverUrl = wantsCartArt
-        ? (ssHit?.media?.support2D ??
-          wikiHit?.cartridgeUrl ??
-          ssHit?.coverUrl ??
-          wikiHit?.coverUrl ??
-          null)
-        : (ssHit?.coverUrl ??
-          wikiHit?.coverUrl ??
-          ssHit?.media?.support2D ??
-          wikiHit?.cartridgeUrl ??
-          null);
+        ? (cartCoverUrl ?? boxCoverUrl)
+        : (boxCoverUrl ?? cartCoverUrl);
+
+      const resolvedGroup =
+        matchedGroup ??
+        (wikiHit && !entry.code.startsWith("NES-")
+          ? (groupBySlug.get("famicom") ?? null)
+          : null);
+      const resolvedRegion =
+        entry.region ?? (wikiHit && resolvedGroup?.slug === "famicom" ? "NTSC-J" : null);
 
       results.push({
         code: entry.code,
@@ -204,14 +213,17 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         status: "ready",
         condition: entry.condition,
         title: ssHit?.title ?? wikiHit!.title,
-        groupId: matchedGroup?.id ?? null,
-        groupSlug: matchedGroup?.slug ?? entry.groupSlug,
-        groupName: matchedGroup?.name ?? null,
-        region: entry.region,
+        altTitle: wikiHit?.japaneseName ?? ssHit?.altTitle ?? null,
+        groupId: resolvedGroup?.id ?? null,
+        groupSlug: resolvedGroup?.slug ?? entry.groupSlug,
+        groupName: resolvedGroup?.name ?? null,
+        region: resolvedRegion,
         releaseDate: ssHit?.releaseDate ?? wikiHit?.releaseDate ?? null,
         description: ssHit?.description ?? (wikiHit?.japaneseName ? `${wikiHit.japaneseName}${wikiHit.altName ? ` · ${wikiHit.altName}` : ""}` : null),
         genres: ssHit?.genres ?? [],
         coverUrl: selectedCoverUrl,
+        boxCoverUrl,
+        cartCoverUrl,
         existingItemId: null,
         error: null,
       });
@@ -222,6 +234,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         status: "not_found",
         condition: entry.condition,
         title: null,
+        altTitle: null,
         groupId: matchedGroup?.id ?? null,
         groupSlug: matchedGroup?.slug ?? entry.groupSlug,
         groupName: matchedGroup?.name ?? null,
@@ -263,12 +276,17 @@ quickAddRoutes.post("/quick-lookup-title", async (c) => {
       return c.json({ error: "No ScreenScraper match for this title" }, 404);
     }
 
+    const boxCoverUrl = hit.coverUrl ?? null;
+    const cartCoverUrl = hit.media?.support2D ?? null;
+    const wantsCart =
+      parsed.data.condition === "cart_only" || parsed.data.condition === "loose";
     const item: QuickAddLookupResultItem = {
       code: parsed.data.code,
       codeType: parsed.data.codeType,
       status: "ready",
       condition: parsed.data.condition,
       title: hit.title,
+      altTitle: hit.altTitle ?? null,
       groupId: matchedGroup?.id ?? null,
       groupSlug: matchedGroup?.slug ?? parsed.data.groupSlug ?? null,
       groupName: matchedGroup?.name ?? null,
@@ -276,7 +294,9 @@ quickAddRoutes.post("/quick-lookup-title", async (c) => {
       releaseDate: hit.releaseDate ?? null,
       description: hit.description ?? null,
       genres: hit.genres ?? [],
-      coverUrl: hit.coverUrl ?? null,
+      coverUrl: wantsCart ? (cartCoverUrl ?? boxCoverUrl) : (boxCoverUrl ?? cartCoverUrl),
+      boxCoverUrl,
+      cartCoverUrl,
       existingItemId: null,
       error: null,
     };
@@ -300,6 +320,7 @@ quickAddRoutes.post("/quick-add", async (c) => {
   const groupById = new Map(allGroups.map((g) => [g.id, g]));
   const [gameKind] = await db.select().from(kinds).where(eq(kinds.slug, "game"));
   const fallbackKindId = gameKind?.id ?? 1;
+  const ssReady = await isScreenScraperConfigured();
 
   const created: Array<{ id: number; title: string; catalogId: string | null }> = [];
 
@@ -313,6 +334,7 @@ quickAddRoutes.post("/quick-add", async (c) => {
         kindId: grp.kindId ?? fallbackKindId,
         groupId: grp.id,
         title: entry.title.trim(),
+        altTitle: entry.altTitle?.trim() || null,
         canonicalTitle: canonicalizeGameTitle(entry.title),
         region: entry.region ?? null,
         condition: entry.condition,
@@ -340,6 +362,27 @@ quickAddRoutes.post("/quick-add", async (c) => {
 
     if (entry.genres?.length) {
       await syncItemTags(inserted.id, normalizeTagNames(entry.genres));
+    }
+
+    if (ssReady) {
+      try {
+        const fullItem = await getItemOr404(inserted.id);
+        if (fullItem) {
+          const ssResult = await scrapeItemFromSources(fullItem);
+          if (ssResult) {
+            await saveScreenScraperResult(
+              fullItem,
+              ssResult,
+              fullItem.scrapedMetadata ?? null,
+            );
+          }
+        }
+      } catch (err) {
+        console.warn(
+          `[quick-add] ScreenScraper enrich failed for #${inserted.id} (${entry.code}):`,
+          err instanceof Error ? err.message : err,
+        );
+      }
     }
 
     created.push(inserted);

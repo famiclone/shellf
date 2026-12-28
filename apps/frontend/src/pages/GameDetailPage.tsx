@@ -37,6 +37,7 @@ import { EmulatorView } from "../components/EmulatorView";
 import { GameActionsMenu } from "../components/GameActionsMenu";
 import { GameDownloadMenu } from "../components/GameDownloadMenu";
 import { GamePatchesPanel } from "../components/GamePatchesPanel";
+import { useAlerts } from "../lib/alerts";
 import { api, getItemCover, getItemTagList } from "../lib/api";
 import { BoxArtImage } from "../components/BoxArtImage";
 import { useI18n, type MessageKey } from "../lib/i18n";
@@ -71,13 +72,16 @@ export function GameDetailPage() {
   const [notes, setNotes] = useState("");
 
   const { t, numberLocale, locale } = useI18n();
+  const { notify } = useAlerts();
 
   const uploadRomMutation = useMutation({
     mutationFn: (file: File) => api.uploadRom(itemId, file),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["items"] });
+      notify("ROM uploaded.", "success");
     },
+    onError: (err) => notify((err as Error).message, "error"),
   });
 
   const { data: game, isLoading, error } = useQuery({
@@ -115,8 +119,13 @@ export function GameDetailPage() {
       queryClient.setQueryData(["item", itemId], updated);
       queryClient.invalidateQueries({ queryKey: ["tags"] });
       invalidateItemAndLists();
+      notify("ScreenScraper metadata synced.", "success");
     },
-    onError: (err) => setScrapeError((err as Error).message),
+    onError: (err) => {
+      const msg = (err as Error).message;
+      setScrapeError(msg);
+      notify(msg, "error");
+    },
   });
 
   const uploadCopyPhotosMutation = useMutation({
@@ -151,8 +160,13 @@ export function GameDetailPage() {
     onSuccess: () => {
       setPriceSyncError("");
       invalidateItemAndLists();
+      notify("PriceCharting prices updated.", "success");
     },
-    onError: (err) => setPriceSyncError((err as Error).message),
+    onError: (err) => {
+      const msg = (err as Error).message;
+      setPriceSyncError(msg);
+      notify(msg, "error");
+    },
   });
 
   const rotateCover = useMutation({
@@ -300,30 +314,11 @@ export function GameDetailPage() {
 
   return (
     <div>
-      <header className="page-header">
+      <header className="page-header" style={{ marginBottom: "1rem" }}>
         <Link to={`/groups/${game.groupId}`} className="with-icon" style={{ fontSize: "0.875rem" }}>
           <ArrowLeftIcon aria-hidden />
           {group?.name}
         </Link>
-        <div className="detail-title-row">
-          <div>
-            <h1>{game.title}</h1>
-            {meta?.title && meta.title !== game.title && <p>{meta.title}</p>}
-          </div>
-          {!isWishlist && (
-            <label className={`owned-toggle-pill ${isOwned ? "is-owned" : ""}`}>
-              <input
-                type="checkbox"
-                checked={isOwned}
-                disabled={patchItemMutation.isPending}
-                onChange={(e) =>
-                  patchItemMutation.mutate({ isOwned: e.target.checked })
-                }
-              />
-              <span>{t("game.ownedToggle")}</span>
-            </label>
-          )}
-        </div>
       </header>
 
       <div className="game-detail">
@@ -356,6 +351,23 @@ export function GameDetailPage() {
               </>
             ) : (
               <div className="empty-state">{t("game.noCover")}</div>
+            )}
+          </div>
+
+          <div className="cover-badges">
+            {group?.name && <span className="badge">{group.name}</span>}
+            {game.region && (
+              <span className="badge badge-wishlist">
+                {t(`region.${(LEGACY_REGION_MAP[game.region] ?? game.region) as Region}` as MessageKey)}
+              </span>
+            )}
+            {game.condition && (
+              <span className="badge quick-add-badge-ok">
+                {t(`condition.${game.condition as GameCondition}` as MessageKey)}
+              </span>
+            )}
+            {game.isPirate && (
+              <span className="badge badge-pirate">{t("game.pirateBadge")}</span>
             )}
           </div>
 
@@ -429,6 +441,44 @@ export function GameDetailPage() {
         </div>
 
         <div>
+          <div className="detail-title-row detail-title-row--inline">
+            <div>
+              <h1 style={{ fontSize: "1.75rem", fontWeight: 700, letterSpacing: "-0.02em", margin: 0 }}>
+                {game.title}
+              </h1>
+              {game.altTitle && game.altTitle !== game.title && (
+                <p className="detail-alt-title">{game.altTitle}</p>
+              )}
+              {meta?.title && meta.title !== game.title && meta.title !== game.altTitle && (
+                <p className="detail-alt-title">{meta.title}</p>
+              )}
+              {(() => {
+                const parts = [
+                  game.catalogId,
+                  meta?.publisher,
+                  meta?.releaseDate?.slice(0, 4),
+                  meta?.developer && meta.developer !== meta.publisher ? meta.developer : null,
+                ].filter(Boolean);
+                return parts.length > 0 ? (
+                  <p className="detail-meta-line">{parts.join(" · ")}</p>
+                ) : null;
+              })()}
+            </div>
+            {!isWishlist && (
+              <label className={`owned-toggle-pill ${isOwned ? "is-owned" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={isOwned}
+                  disabled={patchItemMutation.isPending}
+                  onChange={(e) =>
+                    patchItemMutation.mutate({ isOwned: e.target.checked })
+                  }
+                />
+                <span>{t("game.ownedToggle")}</span>
+              </label>
+            )}
+          </div>
+
           <div className="card" style={{ marginBottom: "1rem" }}>
             <h3 style={{ marginBottom: "0.75rem" }}>{t("game.info")}</h3>
             <dl

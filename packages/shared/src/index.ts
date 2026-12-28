@@ -531,6 +531,8 @@ const itemFieldsSchema = z.object({
   isPirate: z.boolean().optional().nullable(),
   notes: z.string().optional().nullable(),
   catalogId: z.string().max(48).optional().nullable(),
+  /** Optional alternate / original title (e.g. Japanese title in kanji/kana). */
+  altTitle: z.string().max(240).optional().nullable(),
   /** Main cover rotation in degrees (0, 90, 180, 270). */
   coverRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
   /** Tag IDs to attach (replaces existing when provided on update). */
@@ -561,6 +563,8 @@ export const updateItemSchema = itemFieldsSchema
 export const scrapePreviewSchema = z.object({
   groupId: z.number().int().positive(),
   catalogId: z.string().max(48).optional().nullable(),
+  /** Optional alternate / original title (e.g. Japanese title in kanji/kana). */
+  altTitle: z.string().max(240).optional().nullable(),
   title: z.string().max(200).optional().nullable(),
   region: z.enum(REGIONS).optional().nullable(),
   condition: z.enum(GAME_CONDITIONS).optional().nullable(),
@@ -837,6 +841,8 @@ export interface Item {
   notes: string | null;
   /** Product / catalog code on box or cart (SLPS-11111, DMG-SM, …). */
   catalogId: string | null;
+  /** Optional alternate / original title (e.g. Japanese title in kanji/kana). */
+  altTitle: string | null;
   /** Main cover art rotation in degrees: 0, 90, 180, or 270. */
   coverRotation: CoverRotation;
   tags?: Tag[];

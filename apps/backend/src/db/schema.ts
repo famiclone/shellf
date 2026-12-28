@@ -42,6 +42,7 @@ export const items = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     title: text("title").notNull(),
+    altTitle: text("alt_title"),
     canonicalTitle: text("canonical_title"),
     kindId: integer("kind_id")
       .notNull()

@@ -16,6 +16,7 @@ import {
   type GameCondition,
   type QuickAddLookupResultItem,
 } from "@shellf/shared";
+import { useAlerts } from "../lib/alerts";
 import { api } from "../lib/api";
 
 const SUPPORTED_PREFIXES = [
@@ -40,6 +41,7 @@ const QUICK_CONDITIONS: GameCondition[] = ["cib", "loose", "sealed", "cart_only"
 export function QuickAddByCode() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { notify } = useAlerts();
   const [raw, setRaw] = useState("");
   const [defaultCondition, setDefaultCondition] = useState<GameCondition>("cib");
   const [isOwned, setIsOwned] = useState(true);
@@ -48,6 +50,13 @@ export function QuickAddByCode() {
   const [notice, setNotice] = useState<string | null>(null);
   const [titleQueries, setTitleQueries] = useState<Record<string, string>>({});
   const [searchingCode, setSearchingCode] = useState<string | null>(null);
+  const [addingCode, setAddingCode] = useState<string | null>(null);
+  const [addedIds, setAddedIds] = useState<Record<string, number>>({});
+  const [batchProgress, setBatchProgress] = useState<{
+    done: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
 
   const { data: groups } = useQuery({
     queryKey: ["groups"],
@@ -64,50 +73,134 @@ export function QuickAddByCode() {
       setResults(data.items);
       setError(null);
       setNotice(null);
+      const ready = data.items.filter((r) => r.status === "ready").length;
+      const missing = data.items.filter((r) => r.status === "not_found").length;
+      if (ready > 0) {
+        notify(`Found ${ready} ${ready === 1 ? "item" : "items"}.`, "success");
+      } else if (missing > 0) {
+        notify(`No match found for ${missing} ${missing === 1 ? "code" : "codes"}.`, "warning");
+      }
     },
     onError: (err) => {
-      setError(err instanceof Error ? err.message : "Lookup failed");
+      const msg = err instanceof Error ? err.message : "Lookup failed";
+      setError(msg);
+      notify(msg, "error");
     },
   });
 
   const addMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const ready = results.filter(
         (r) => r.status === "ready" && r.title && r.groupId != null,
       );
-      return api.quickAddItems({
-        isOwned,
-        items: ready.map((r) => ({
-          code: r.code,
-          title: r.title!,
-          groupId: r.groupId!,
-          region: r.region,
-          condition: r.condition,
-          releaseDate: r.releaseDate,
-          description: r.description,
-          genres: r.genres,
-          coverUrl: r.coverUrl,
-        })),
+      let createdCount = 0;
+      let lastCreatedId: number | null = null;
+      let failedCount = 0;
+
+      for (let i = 0; i < ready.length; i++) {
+        const r = ready[i]!;
+        setBatchProgress({
+          done: i,
+          total: ready.length,
+          currentTitle: r.title!,
+        });
+        setAddingCode(r.code);
+        try {
+          const data = await api.quickAddItems({
+            isOwned,
+            items: [
+              {
+                code: r.code,
+                title: r.title!,
+                altTitle: r.altTitle,
+                groupId: r.groupId!,
+                region: r.region,
+                condition: r.condition,
+                releaseDate: r.releaseDate,
+                description: r.description,
+                genres: r.genres,
+                coverUrl: r.coverUrl,
+              },
+            ],
+          });
+          const createdId = data.items[0]?.id ?? null;
+          if (createdId) {
+            lastCreatedId = createdId;
+            setAddedIds((prev) => ({ ...prev, [r.code]: createdId }));
+          }
+          setResults((prev) =>
+            prev.map((row) =>
+              row.code === r.code
+                ? {
+                    ...row,
+                    status: "duplicate",
+                    existingItemId: createdId,
+                    error: "Added to collection",
+                  }
+                : row,
+            ),
+          );
+          createdCount += data.created;
+        } catch (err) {
+          failedCount += 1;
+          setResults((prev) =>
+            prev.map((row) =>
+              row.code === r.code
+                ? {
+                    ...row,
+                    error: err instanceof Error ? err.message : "Failed to add",
+                  }
+                : row,
+            ),
+          );
+        }
+      }
+
+      setBatchProgress({
+        done: ready.length,
+        total: ready.length,
+        currentTitle: "",
       });
+      setAddingCode(null);
+      return { createdCount, lastCreatedId, failedCount };
     },
-    onSuccess: (data) => {
+    onSuccess: ({ createdCount, lastCreatedId, failedCount }) => {
       queryClient.invalidateQueries({ queryKey: ["items"] });
       queryClient.invalidateQueries({ queryKey: ["groups"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      if (data.items.length === 1 && data.items[0]) {
-        navigate(`/items/${data.items[0].id}`);
+      setBatchProgress(null);
+      if (failedCount > 0) {
+        notify(
+          `Added ${createdCount} items (${failedCount} failed).`,
+          "warning",
+        );
+        return;
+      }
+      notify(
+        `Added ${createdCount} ${createdCount === 1 ? "item" : "items"} to collection.`,
+        "success",
+      );
+      if (createdCount === 1 && lastCreatedId) {
+        navigate(`/items/${lastCreatedId}`);
         return;
       }
       navigate("/items");
     },
     onError: (err) => {
-      setError(err instanceof Error ? err.message : "Failed to add items");
+      setBatchProgress(null);
+      setAddingCode(null);
+      const msg = err instanceof Error ? err.message : "Failed to add items";
+      setError(msg);
+      notify(msg, "error");
     },
   });
 
   const readyItems = results.filter(
     (r) => r.status === "ready" && r.title && r.groupId != null,
   );
+  const needsPlatformCount = results.filter(
+    (r) => r.status === "ready" && r.title && r.groupId == null,
+  ).length;
   const dupCount = results.filter((r) => r.status === "duplicate").length;
   const errCount = results.filter((r) => r.status === "not_found").length;
 
@@ -118,21 +211,34 @@ export function QuickAddByCode() {
       if (!clip.trim()) return;
       setRaw((prev) => (prev.trim() ? `${prev.trim()}\n${clip.trim()}` : clip.trim()));
     } catch {
-      setNotice("Clipboard access denied — paste manually with Cmd/Ctrl+V.");
+      const msg = "Clipboard access denied — paste manually with Cmd/Ctrl+V.";
+      setNotice(msg);
+      notify(msg, "warning");
     }
   }
 
   function handleScanHint() {
     if ("BarcodeDetector" in window) {
-      setNotice("Camera barcode scanning is ready in supported browsers — enter or paste EAN-13/UPC codes for now.");
+      const msg = "Camera barcode scanning is ready in supported browsers — enter or paste EAN-13/UPC codes for now.";
+      setNotice(msg);
+      notify(msg, "info");
     } else {
-      setNotice("This browser does not support BarcodeDetector — type or paste the EAN-13/UPC number directly.");
+      const msg = "This browser does not support BarcodeDetector — type or paste the EAN-13/UPC number directly.";
+      setNotice(msg);
+      notify(msg, "warning");
     }
   }
 
   function updateRowCondition(code: string, condition: GameCondition) {
+    const wantsCart = condition === "cart_only" || condition === "loose";
     setResults((prev) =>
-      prev.map((row) => (row.code === code ? { ...row, condition } : row)),
+      prev.map((row) => {
+        if (row.code !== code) return row;
+        const nextCoverUrl = wantsCart
+          ? (row.cartCoverUrl ?? row.boxCoverUrl ?? row.coverUrl)
+          : (row.boxCoverUrl ?? row.cartCoverUrl ?? row.coverUrl);
+        return { ...row, condition, coverUrl: nextCoverUrl };
+      }),
     );
   }
 
@@ -150,6 +256,52 @@ export function QuickAddByCode() {
           : row,
       ),
     );
+  }
+
+  async function handleAddSingle(row: QuickAddLookupResultItem) {
+    if (!row.title || row.groupId == null) return;
+    setAddingCode(row.code);
+    setError(null);
+    try {
+      const data = await api.quickAddItems({
+        isOwned,
+        items: [
+          {
+            code: row.code,
+            title: row.title,
+            altTitle: row.altTitle,
+            groupId: row.groupId,
+            region: row.region,
+            condition: row.condition,
+            releaseDate: row.releaseDate,
+            description: row.description,
+            genres: row.genres,
+            coverUrl: row.coverUrl,
+          },
+        ],
+      });
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      const createdId = data.items[0]?.id;
+      if (createdId) {
+        setAddedIds((prev) => ({ ...prev, [row.code]: createdId }));
+      }
+      setResults((prev) =>
+        prev.map((r) =>
+          r.code === row.code
+            ? { ...r, status: "duplicate", existingItemId: createdId ?? null, error: "Added to collection" }
+            : r,
+        ),
+      );
+      notify(`Added "${row.title}" to collection.`, "success");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to add item";
+      setError(msg);
+      notify(msg, "error");
+    } finally {
+      setAddingCode(null);
+    }
   }
 
   function removeRow(code: string) {
@@ -306,9 +458,36 @@ export function QuickAddByCode() {
           <span className={readyItems.length > 0 ? "badge quick-add-badge-ok" : "badge"}>
             {results.length === 0
               ? "0 items"
-              : `${readyItems.length} ready · ${dupCount} dup · ${errCount} error`}
+              : `${readyItems.length} ready${needsPlatformCount > 0 ? ` · ${needsPlatformCount} pick platform` : ""} · ${dupCount} dup · ${errCount} error`}
           </span>
         </div>
+
+        {batchProgress && (
+          <div className="quick-add-progress-card">
+            <div className="bulk-progress-label">
+              <span>
+                {batchProgress.currentTitle
+                  ? `Adding ${batchProgress.currentTitle}`
+                  : "Finishing…"}
+              </span>
+              <span className="meta">
+                {batchProgress.done} / {batchProgress.total}
+              </span>
+            </div>
+            <div className="bulk-progress-track">
+              <div
+                className="bulk-progress-fill bulk-progress-fill--scrape"
+                style={{
+                  width: `${
+                    batchProgress.total > 0
+                      ? Math.round((batchProgress.done / batchProgress.total) * 100)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {lookupMutation.isPending ? (
           <div className="quick-add-empty">
@@ -327,18 +506,28 @@ export function QuickAddByCode() {
         ) : (
           <div className="quick-add-results">
             {results.map((item) => {
+              const isAdded = Boolean(addedIds[item.code]);
+              const needsPlatform = item.status === "ready" && item.groupId == null;
               const badgeClass =
-                item.status === "ready"
+                isAdded
                   ? "badge quick-add-badge-ok"
-                  : item.status === "duplicate"
+                  : needsPlatform
                     ? "badge quick-add-badge-warn"
-                    : "badge badge-pirate";
+                    : item.status === "ready"
+                      ? "badge quick-add-badge-ok"
+                      : item.status === "duplicate"
+                        ? "badge quick-add-badge-warn"
+                        : "badge badge-pirate";
               const statusLabel =
-                item.status === "ready"
-                  ? "Ready"
-                  : item.status === "duplicate"
-                    ? "Duplicate"
-                    : "Not found";
+                isAdded
+                  ? "Added"
+                  : needsPlatform
+                    ? "Pick platform"
+                    : item.status === "ready"
+                      ? "Ready"
+                      : item.status === "duplicate"
+                        ? "Duplicate"
+                        : "Not found";
 
               return (
                 <div
@@ -362,6 +551,7 @@ export function QuickAddByCode() {
                     </div>
                     <div className="quick-add-row-meta">
                       <code>{item.code}</code>
+                      {item.altTitle && <span>{item.altTitle}</span>}
                       {item.codeType === "barcode" && <span className="badge">EAN/UPC</span>}
                       {item.region && <span>{item.region}</span>}
                       {item.error && <span className="quick-add-row-error">{item.error}</span>}
@@ -431,6 +621,15 @@ export function QuickAddByCode() {
                             </option>
                           ))}
                         </select>
+                        <button
+                          type="button"
+                          className="btn-primary with-icon quick-add-btn-sm"
+                          disabled={item.groupId == null || addingCode === item.code || addMutation.isPending}
+                          onClick={() => void handleAddSingle(item)}
+                        >
+                          <PlusIcon weight="bold" aria-hidden />
+                          {addingCode === item.code ? "…" : "Add"}
+                        </button>
                       </>
                     )}
                     <button
@@ -445,6 +644,21 @@ export function QuickAddByCode() {
                 </div>
               );
             })}
+            {readyItems.length > 0 && (
+              <div className="quick-add-footer-bar">
+                <button
+                  type="button"
+                  className="btn-primary with-icon quick-add-submit"
+                  disabled={addMutation.isPending || addingCode !== null}
+                  onClick={() => addMutation.mutate()}
+                >
+                  <PlusIcon weight="bold" aria-hidden />
+                  {addMutation.isPending
+                    ? "Adding all…"
+                    : `Add all (${readyItems.length})`}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

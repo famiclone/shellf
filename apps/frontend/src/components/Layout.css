@@ -4,6 +4,11 @@
 }
 
 .sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
   width: 220px;
   background: var(--bg-card);
   border-right: 1px solid var(--border);
@@ -11,7 +16,6 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
 }
 
 .sidebar-top {
@@ -588,9 +592,15 @@
 
 .actions {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
   margin-top: 1rem;
+}
+
+.page-header .actions {
+  margin-top: 0;
+  align-self: center;
 }
 
 .wizard-steps {
@@ -786,15 +796,90 @@
   }
 }
 
+.mobile-topbar,
+.sidebar-close-btn,
+.sidebar-backdrop {
+  display: none;
+}
+
 @media (max-width: 768px) {
   .layout {
     flex-direction: column;
   }
 
-  .sidebar {
-    width: 100%;
-    border-right: none;
+  .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1rem;
+    background: var(--bg-card);
     border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 900;
+  }
+
+  .mobile-topbar-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .mobile-menu-btn,
+  .sidebar-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border-radius: 8px;
+    background: var(--bg-hover);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .mobile-menu-btn svg,
+  .sidebar-close-btn svg {
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+
+  .sidebar-close-btn {
+    margin-left: auto;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--overlay);
+    z-index: 990;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(260px, 82vw);
+    min-height: 100vh;
+    border-right: 1px solid var(--border);
+    border-bottom: none;
+    z-index: 1000;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+
+  .sidebar.is-open {
+    transform: translateX(0);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+
+  .main {
+    padding: 1rem;
   }
 
   .game-detail {
@@ -1338,6 +1423,20 @@ a.action-menu-item:hover {
   width: 100%;
   height: 100%;
   border: none;
+}
+
+@media (max-width: 768px) {
+  .emulator-frame {
+    aspect-ratio: auto;
+    height: min(70dvh, 640px);
+    min-height: 460px;
+  }
+
+  .emulator-frame--idle {
+    aspect-ratio: 4 / 3;
+    height: auto;
+    min-height: 0;
+  }
 }
 
 .patch-list {
@@ -1974,4 +2073,44 @@ a.action-menu-item:hover {
   padding: 0.35rem 0.6rem;
   font-size: 0.82rem;
   border-radius: 6px;
+}
+
+.quick-add-footer-bar {
+  margin-top: 0.35rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.detail-alt-title {
+  color: var(--text-muted);
+  font-size: 1rem;
+  margin-top: 0.15rem;
+}
+
+.cover-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.detail-title-row--inline {
+  margin-bottom: 1rem;
+  align-items: flex-start;
+}
+
+.detail-meta-line {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  margin-top: 0.2rem;
+}
+
+.quick-add-progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }

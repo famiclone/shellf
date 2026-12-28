@@ -23,7 +23,7 @@ import {
 import { attachTagNames } from "../../lib/tags";
 import { getItemOr404, itemHasFeature, type ItemWithRelations } from "./helpers";
 
-async function saveScreenScraperResult(
+export async function saveScreenScraperResult(
   item: ItemWithRelations,
   result: ScreenScraperResult,
   existing?: typeof scrapedMetadata.$inferSelect | null,
@@ -60,11 +60,18 @@ async function saveScreenScraperResult(
     await db.insert(scrapedMetadata).values({ itemId, ...values });
   }
 
+  const itemPatch: Partial<typeof items.$inferInsert> = {};
   if (!item.region && result.detectedRegion) {
+    itemPatch.region = result.detectedRegion;
+  }
+  if (!item.altTitle && result.altTitle) {
+    itemPatch.altTitle = result.altTitle;
+  }
+  if (Object.keys(itemPatch).length > 0) {
     await db
       .update(items)
       .set({
-        region: result.detectedRegion,
+        ...itemPatch,
         updatedAt: new Date().toISOString(),
       })
       .where(eq(items.id, itemId));
@@ -75,7 +82,7 @@ async function saveScreenScraperResult(
   }
 }
 
-async function scrapeItemFromSources(item: ItemWithRelations) {
+export async function scrapeItemFromSources(item: ItemWithRelations) {
   const systemShortName = item.group?.slug ?? "";
 
   if (item.romFile) {

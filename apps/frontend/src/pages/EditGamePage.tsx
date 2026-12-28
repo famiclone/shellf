@@ -29,6 +29,7 @@ export function EditGamePage() {
   const { t } = useI18n();
 
   const [title, setTitle] = useState("");
+  const [altTitle, setAltTitle] = useState("");
   const [isOwned, setIsOwned] = useState(false);
   const [region, setRegion] = useState<Region | "">("");
   const [purchasePrice, setPurchasePrice] = useState("");
@@ -56,6 +57,7 @@ export function EditGamePage() {
   useEffect(() => {
     if (!game) return;
     setTitle(game.title);
+    setAltTitle(game.altTitle ?? "");
     setIsOwned(Boolean(game.isOwned));
     setRegion(
       game.region
@@ -77,6 +79,7 @@ export function EditGamePage() {
       const wishlist = isWishlistKind(game?.kind);
       return api.updateItem(gameId, {
         title,
+        altTitle: altTitle.trim() || null,
         isOwned: wishlist ? false : isOwned,
         region: region || null,
         ...(isOwned || wishlist
@@ -162,6 +165,14 @@ export function EditGamePage() {
           <div className="form-group">
             <label>{t("editGame.titleLabel")}</label>
             <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div className="form-group">
+            <label>Alternate / Japanese title</label>
+            <input
+              value={altTitle}
+              onChange={(e) => setAltTitle(e.target.value)}
+              placeholder="クロノ・トリガー"
+            />
           </div>
           <div className="form-group">
             <label>{t("editGame.platformLabel")}</label>

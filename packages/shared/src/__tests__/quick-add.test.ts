@@ -87,4 +87,24 @@ describe("parseQuickAddInput", () => {
   test("returns empty array for blank input", () => {
     expect(parseQuickAddInput("   \n ,  ", "loose")).toEqual([]);
   });
+
+  test("strips markdown bullet prefixes and surrounding punctuation", () => {
+    const raw = `
+- HVC-PN
+- TFS-BK
+- HVC-GF
+- SHI-UU
+- HVC-YO
+- SQF-KG
+`;
+    const entries = parseQuickAddInput(raw, "cart_only");
+    expect(entries.map((e) => e.code)).toEqual([
+      "HVC-PN",
+      "TFS-BK",
+      "HVC-GF",
+      "SHI-UU",
+      "HVC-YO",
+      "SQF-KG",
+    ]);
+  });
 });

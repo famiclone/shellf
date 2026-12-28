@@ -275,6 +275,7 @@ export const api = {
     items: Array<{
       code: string;
       title: string;
+      altTitle?: string | null;
       groupId: number;
       region?: Region | null;
       condition: GameCondition;

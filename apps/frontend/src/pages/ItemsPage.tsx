@@ -340,7 +340,7 @@ export function ItemsPage() {
             {t("bulkImport.importBtn")}
           </button>
           <Link to="/items/new" className="btn-primary with-icon">
-            <PlusIcon aria-hidden />
+            <PlusIcon weight="bold" aria-hidden />
             {t("nav.addGame")}
           </Link>
         </div>

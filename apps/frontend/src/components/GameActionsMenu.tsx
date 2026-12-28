@@ -11,6 +11,7 @@ import {
   TrashIcon,
 } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
+import { useAlerts } from "../lib/alerts";
 import { api } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 
@@ -45,6 +46,7 @@ export function GameActionsMenu({
   const [open, setOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { t } = useI18n();
+  const { notify } = useAlerts();
 
   useEffect(() => {
     if (!open) return;
@@ -73,7 +75,11 @@ export function GameActionsMenu({
       queryClient.invalidateQueries({ queryKey: ["items"] });
       queryClient.invalidateQueries({ queryKey: ["groups"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      notify(`Deleted "${gameTitle}".`, "success");
       navigate(`/groups/${resolvedGroupId}`);
+    },
+    onError: (err) => {
+      notify((err as Error).message, "error");
     },
   });
 
