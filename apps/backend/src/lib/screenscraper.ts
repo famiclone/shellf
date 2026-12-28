@@ -762,26 +762,33 @@ async function requireConfig(): Promise<ScreenScraperConfig> {
   return config;
 }
 
-function pickBestSearchMatch(
+function extractTitleNumbers(value: string): string {
+  return (value.match(/\d+/g) ?? []).join("|");
+}
+
+export function pickBestSearchMatch(
   jeux: Record<string, unknown>[],
   cleanTitle: string,
-  systemeid: string,
+  systemeid: string | undefined,
   ssRegion: string | null,
 ): Record<string, unknown> | null {
   if (!jeux.length) return null;
 
   const target = cleanTitle.trim().toLowerCase();
+  const targetNums = extractTitleNumbers(target);
 
-  let best: { jeu: Record<string, unknown>; score: number } | null = null;
+  let best: { jeu: Record<string, unknown>; score: number; lenDiff: number } | null = null;
   for (const jeu of jeux) {
-    let score = 0;
+    let systemBonus = 0;
     const sysObj = jeu.systeme as { id?: unknown } | undefined;
     const jeuSystemId = String(sysObj?.id ?? jeu.systemeid ?? "");
-    if (systemeid !== "0") {
+    if (systemeid && systemeid !== "0") {
       if (jeuSystemId && jeuSystemId !== systemeid) continue;
-      if (jeuSystemId === systemeid) score += 20;
+      if (jeuSystemId === systemeid) systemBonus = 20;
     }
 
+    let bestNomScore = -1000;
+    let bestLenDiff = Number.MAX_SAFE_INTEGER;
     const noms = asArray<SsName>(jeu.noms);
     for (const nom of noms) {
       const text = (nom.text ?? "").trim().toLowerCase();
@@ -790,20 +797,38 @@ function pickBestSearchMatch(
         .split(/[,|;/]/)
         .map((p) => normalizeSsRegionCode(p));
       const isPreferredRegion = ssRegion ? codes.includes(ssRegion) : false;
+      const regionBonus = isPreferredRegion ? 15 : 0;
 
+      const textNums = extractTitleNumbers(text);
+      const numbersMismatch = targetNums !== "" && textNums !== targetNums;
+
+      let nomScore = 0;
       if (text === target) {
-        score = Math.max(score, isPreferredRegion ? 120 : 100);
-      } else if (text.startsWith(target) || target.startsWith(text)) {
-        score = Math.max(score, isPreferredRegion ? 80 : 65);
+        nomScore = 120 + regionBonus;
+      } else if (text.startsWith(target)) {
+        nomScore = 80 + regionBonus - (numbersMismatch ? 60 : 0);
+      } else if (target.startsWith(text)) {
+        nomScore = 50 + regionBonus - (numbersMismatch ? 60 : 0);
       } else if (text.includes(target)) {
-        score = Math.max(score, isPreferredRegion ? 55 : 40);
+        nomScore = 40 + regionBonus - (numbersMismatch ? 40 : 0);
       } else if (isPreferredRegion) {
-        score = Math.max(score, 25);
+        nomScore = 20;
+      }
+
+      const lenDiff = Math.abs(text.length - target.length);
+      if (nomScore > bestNomScore || (nomScore === bestNomScore && lenDiff < bestLenDiff)) {
+        bestNomScore = nomScore;
+        bestLenDiff = lenDiff;
       }
     }
 
-    if (!best || score > best.score) {
-      best = { jeu, score };
+    const totalScore = bestNomScore + systemBonus;
+    if (
+      !best ||
+      totalScore > best.score ||
+      (totalScore === best.score && bestLenDiff < best.lenDiff)
+    ) {
+      best = { jeu, score: totalScore, lenDiff: bestLenDiff };
     }
   }
 

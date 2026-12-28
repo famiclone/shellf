@@ -8,6 +8,7 @@ const {
   REGION_PRIORITY_CHAIN,
   lookupByHash,
   parseJeuToResult,
+  pickBestSearchMatch,
   regionToSsSearchCode,
   selectRegionalMedia,
 } = await import("../screenscraper");
@@ -254,5 +255,28 @@ describe("ScreenScraper hash-first lookup with clean-name fallback", () => {
     expect(result).not.toBeNull();
     expect(result!.coverUrl).toBe("https://cdn.ss/contra-jp.png");
     expect(result!.detectedRegion).toBe("NTSC-J");
+  });
+
+  it("picks Super Mario Bros. 3 over Super Mario Bros. when searching for part 3", () => {
+    const jeux = [
+      {
+        id: "1",
+        systemeid: "3",
+        noms: [
+          { region: "us", text: "Super Mario Bros." },
+          { region: "jp", text: "Super Mario Bros." },
+        ],
+      },
+      {
+        id: "3",
+        systemeid: "3",
+        noms: [
+          { region: "us", text: "Super Mario Bros. 3" },
+          { region: "jp", text: "スーパーマリオブラザーズ3" },
+        ],
+      },
+    ];
+    const picked = pickBestSearchMatch(jeux, "Super Mario Bros. 3", "3", "jp");
+    expect(picked?.id).toBe("3");
   });
 });

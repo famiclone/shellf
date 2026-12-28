@@ -194,6 +194,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
       try {
         let wikiHit = isFamiWikiCandidate ? await lookupFamiWikiByCode(entry.code) : null;
         let ssHit: ScreenScraperResult | null = null;
+        let ssError: string | null = null;
 
         if (ssReady) {
           if (wikiHit) {
@@ -201,17 +202,26 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
               title: wikiHit.title,
               systemShortName: matchedGroup?.slug ?? entry.groupSlug ?? undefined,
               region: entry.region ?? undefined,
-            }).catch(() => null);
+            }).catch((err) => {
+              ssError = err instanceof Error ? err.message : String(err);
+              return null;
+            });
           } else {
             ssHit = await lookupBySerial({
               serial: entry.code,
               systemShortName: matchedGroup?.slug ?? entry.groupSlug ?? undefined,
               region: entry.region ?? undefined,
+            }).catch((err) => {
+              ssError = err instanceof Error ? err.message : String(err);
+              return null;
             });
-            if (!ssHit && (matchedGroup?.slug || entry.groupSlug)) {
+            if (!ssHit && !ssError && (matchedGroup?.slug || entry.groupSlug)) {
               ssHit = await lookupBySerial({
                 serial: entry.code,
                 region: entry.region ?? undefined,
+              }).catch((err) => {
+                ssError = err instanceof Error ? err.message : String(err);
+                return null;
               });
             }
           }
@@ -250,11 +260,13 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
             genres: [],
             coverUrl: null,
             existingItemId: null,
-            error: !ssReady && !igdbReady
-              ? "ScreenScraper / IGDB not configured"
-              : entry.codeType === "barcode"
-                ? "Barcode not found in ScreenScraper"
-                : "No match in FamiWiki, ScreenScraper, or IGDB",
+            error: ssError
+              ? ssError
+              : !ssReady && !igdbReady
+                ? "ScreenScraper / IGDB not configured"
+                : entry.codeType === "barcode"
+                  ? "Barcode not found in ScreenScraper"
+                  : "No match in FamiWiki, ScreenScraper, or IGDB",
           };
         }
 
@@ -285,7 +297,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           codeType: entry.codeType,
           status: "ready",
           condition: entry.condition,
-          title: ssHit?.title ?? wikiHit?.title ?? igdbHit!.title,
+          title: wikiHit?.title ?? ssHit?.title ?? igdbHit!.title,
           altTitle: wikiHit?.japaneseName ?? ssHit?.altTitle ?? igdbHit?.altTitle ?? null,
           groupId: resolvedGroup?.id ?? null,
           groupSlug: resolvedGroup?.slug ?? entry.groupSlug,
