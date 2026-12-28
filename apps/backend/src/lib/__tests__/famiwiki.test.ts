@@ -51,6 +51,9 @@ describe("parseFamiWikiInfobox", () => {
     expect(
       extractInfoboxCodes("| product-code = {{icons|FC Media|RC810|NES Media|NES-GR}}"),
     ).toEqual(["RC810", "NES-GR"]);
+    expect(
+      extractInfoboxCodes("| product-code = {{icons|FC Media|SS2-4900}}"),
+    ).toEqual(["SS2-4900"]);
   });
 
   test("prefers JPN FC box art and cartridge over USA NES / FDS for HVC-* codes", () => {

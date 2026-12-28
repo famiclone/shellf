@@ -38,7 +38,7 @@ export function extractInfoboxCodes(wikitext: string): string[] {
   const raw = getInfoboxField(wikitext, "product-code");
   if (!raw) return [];
   const matches =
-    raw.match(/\b(?:[A-Z]{2,5}-[A-Z0-9]{1,6}(?:-[A-Z0-9]{1,4})?|RC\d{3,4}[A-Z]?|KDS-[A-Z0-9]{2,4})\b/gi) ??
+    raw.match(/\b(?:[A-Z0-9]{2,5}-[A-Z0-9]{1,6}(?:-[A-Z0-9]{1,4})?|RC\d{3,4}[A-Z]?)\b/gi) ??
     [];
   return Array.from(new Set(matches.map((c) => c.toUpperCase())));
 }
