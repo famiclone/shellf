@@ -58,6 +58,8 @@ const en = {
   "settings.scraperSoftname": "Softname",
   "settings.scraperDevId": "Developer ID",
   "settings.scraperDevPassword": "Developer password",
+  "settings.scraperUserId": "Account username (ssid, optional)",
+  "settings.scraperUserPassword": "Account password (sspassword, optional)",
   "settings.scraperPasswordConfigured": "Saved — enter a new password to replace",
   "settings.libraryHint":
     "Absolute path to a folder with platform subfolders (gb, gbc, gba, fc, psx, …). Put ROMs in the platform folder; optional saves/ (.srm/.sav) and hacks/ (.ips/.bps) match by game name (or a subfolder named like the ROM). Files stay on disk. Scans on startup and every minute. ROMS_DIR env is used if path is empty.",
@@ -376,6 +378,8 @@ const uk: Messages = {
   "settings.scraperSoftname": "Softname",
   "settings.scraperDevId": "Developer ID",
   "settings.scraperDevPassword": "Developer password",
+  "settings.scraperUserId": "Логін акаунта (ssid, опційно)",
+  "settings.scraperUserPassword": "Пароль акаунта (sspassword, опційно)",
   "settings.scraperPasswordConfigured": "Збережено — введіть новий пароль, щоб замінити",
   "settings.libraryHint":
     "Абсолютний шлях до папки з підпапками платформ (gb, gbc, gba, fc, psx, …). ROM — у папці платформи; опційно saves/ (.srm/.sav) і hacks/ (.ips/.bps) прив’язуються за назвою гри (або підпапкою з такою назвою). Файли лишаються на диску. Скан при старті та щохвилини. Якщо шлях порожній — використовується ROMS_DIR.",

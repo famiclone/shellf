@@ -42,6 +42,10 @@ export function toPublicSettings(data: AppSettingsData): PublicAppSettings {
       configured: Boolean(
         data.screenscraper.devPassword || process.env.SCREENSCRAPER_DEV_PASSWORD,
       ),
+      ssId: data.screenscraper.ssId || process.env.SCREENSCRAPER_USER || "",
+      userConfigured: Boolean(
+        data.screenscraper.ssPassword || process.env.SCREENSCRAPER_PASSWORD,
+      ),
     },
     emulator: data.emulator ?? {},
     romLibrary: {
@@ -68,6 +72,13 @@ export async function updateAppSettingsData(
       patch.screenscraper.devPassword === "")
   ) {
     nextScreenscraper.devPassword = current.screenscraper.devPassword;
+  }
+  if (
+    patch.screenscraper &&
+    (patch.screenscraper.ssPassword === undefined ||
+      patch.screenscraper.ssPassword === "")
+  ) {
+    nextScreenscraper.ssPassword = current.screenscraper.ssPassword;
   }
 
   const nextRomLibrary = {

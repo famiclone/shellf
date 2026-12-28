@@ -627,6 +627,8 @@ export const screenscraperSettingsSchema = z.object({
   softname: z.string().default("shellf"),
   devId: z.string().default(""),
   devPassword: z.string().default(""),
+  ssId: z.string().default(""),
+  ssPassword: z.string().default(""),
 });
 
 export const romLibrarySettingsSchema = z.object({
@@ -652,6 +654,8 @@ export const updateAppSettingsSchema = z.object({
       softname: z.string().optional(),
       devId: z.string().optional(),
       devPassword: z.string().optional(),
+      ssId: z.string().optional(),
+      ssPassword: z.string().optional(),
     })
     .optional(),
   emulator: z.record(z.unknown()).optional(),
@@ -673,6 +677,8 @@ export const DEFAULT_APP_SETTINGS: AppSettingsData = {
     softname: "shellf",
     devId: "",
     devPassword: "",
+    ssId: "",
+    ssPassword: "",
   },
   emulator: {},
   romLibrary: {
@@ -711,6 +717,8 @@ export interface PublicAppSettings {
     softname: string;
     devId: string;
     configured: boolean;
+    ssId: string;
+    userConfigured: boolean;
   };
   emulator: Record<string, unknown>;
   romLibrary: {

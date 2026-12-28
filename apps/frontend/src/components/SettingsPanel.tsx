@@ -43,6 +43,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const [devId, setDevId] = useState("");
   const [devPassword, setDevPassword] = useState("");
   const [passwordConfigured, setPasswordConfigured] = useState(false);
+  const [ssId, setSsId] = useState("");
+  const [ssPassword, setSsPassword] = useState("");
+  const [userConfigured, setUserConfigured] = useState(false);
   const [emulatorJson, setEmulatorJson] = useState("{}");
   const [emulatorError, setEmulatorError] = useState<string | null>(null);
   const [scraperError, setScraperError] = useState<string | null>(null);
@@ -67,6 +70,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       setDevId(data.screenscraper.devId);
       setPasswordConfigured(data.screenscraper.configured);
       setDevPassword("");
+      setSsId(data.screenscraper.ssId);
+      setUserConfigured(data.screenscraper.userConfigured);
+      setSsPassword("");
       setEmulatorJson(JSON.stringify(data.emulator ?? {}, null, 2));
       setLibraryPath(data.romLibrary.path ?? "");
       setLibraryEnabled(data.romLibrary.enabled !== false);
@@ -96,6 +102,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
     setDevId(settings.screenscraper.devId);
     setPasswordConfigured(settings.screenscraper.configured);
     setDevPassword("");
+    setSsId(settings.screenscraper.ssId);
+    setUserConfigured(settings.screenscraper.userConfigured);
+    setSsPassword("");
     setEmulatorJson(JSON.stringify(settings.emulator ?? {}, null, 2));
     setLibraryPath(settings.romLibrary.path ?? "");
     setLibraryEnabled(settings.romLibrary.enabled !== false);
@@ -129,6 +138,8 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           softname: softname.trim() || "shellf",
           devId: devId.trim(),
           ...(devPassword ? { devPassword } : {}),
+          ssId: ssId.trim(),
+          ...(ssPassword ? { ssPassword } : {}),
         },
       },
       {
@@ -309,6 +320,29 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                       onChange={(e) => setDevPassword(e.target.value)}
                       placeholder={
                         passwordConfigured
+                          ? t("settings.scraperPasswordConfigured")
+                          : undefined
+                      }
+                      autoComplete="new-password"
+                    />
+                  </label>
+                  <label className="settings-field">
+                    <span>{t("settings.scraperUserId")}</span>
+                    <input
+                      type="text"
+                      value={ssId}
+                      onChange={(e) => setSsId(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="settings-field">
+                    <span>{t("settings.scraperUserPassword")}</span>
+                    <input
+                      type="password"
+                      value={ssPassword}
+                      onChange={(e) => setSsPassword(e.target.value)}
+                      placeholder={
+                        userConfigured
                           ? t("settings.scraperPasswordConfigured")
                           : undefined
                       }

@@ -24,14 +24,19 @@ import { syncItemTags } from "../../lib/tags";
 import { getItemOr404 } from "./helpers";
 import { saveScreenScraperResult, scrapeItemFromSources } from "./scrape";
 
-const LOOKUP_CACHE_TTL_MS = 10 * 60 * 1000;
-const LOOKUP_CACHE_MAX = 200;
+const LOOKUP_HIT_TTL_MS = 10 * 60 * 1000;
+const LOOKUP_MISS_TTL_MS = 60 * 60 * 1000;
+const LOOKUP_CACHE_MAX = 500;
 const quickLookupCache = new Map<
   string,
-  { result: ScreenScraperResult; expiresAt: number }
+  { result: ScreenScraperResult | null; expiresAt: number }
 >();
 
-function cacheScreenScraperHit(code: string, result: ScreenScraperResult) {
+function setScreenScraperCacheEntry(
+  code: string,
+  result: ScreenScraperResult | null,
+  ttlMs: number,
+) {
   const key = code.trim().toUpperCase();
   if (quickLookupCache.size >= LOOKUP_CACHE_MAX) {
     const now = Date.now();
@@ -45,11 +50,21 @@ function cacheScreenScraperHit(code: string, result: ScreenScraperResult) {
   }
   quickLookupCache.set(key, {
     result,
-    expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS,
+    expiresAt: Date.now() + ttlMs,
   });
 }
 
-function getCachedScreenScraperHit(code: string): ScreenScraperResult | null {
+function cacheScreenScraperHit(code: string, result: ScreenScraperResult) {
+  setScreenScraperCacheEntry(code, result, LOOKUP_HIT_TTL_MS);
+}
+
+function cacheScreenScraperMiss(code: string) {
+  setScreenScraperCacheEntry(code, null, LOOKUP_MISS_TTL_MS);
+}
+
+function getCachedScreenScraperEntry(
+  code: string,
+): { result: ScreenScraperResult | null } | null {
   const key = code.trim().toUpperCase();
   const entry = quickLookupCache.get(key);
   if (!entry) return null;
@@ -57,7 +72,7 @@ function getCachedScreenScraperHit(code: string): ScreenScraperResult | null {
     quickLookupCache.delete(key);
     return null;
   }
-  return entry.result;
+  return { result: entry.result };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -196,7 +211,10 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         let ssHit: ScreenScraperResult | null = null;
         let ssError: string | null = null;
 
-        if (ssReady) {
+        const cachedEntry = getCachedScreenScraperEntry(entry.code);
+        if (cachedEntry) {
+          ssHit = cachedEntry.result;
+        } else if (ssReady) {
           if (wikiHit) {
             ssHit = await lookupByTitle({
               title: wikiHit.title,
@@ -215,15 +233,11 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
               ssError = err instanceof Error ? err.message : String(err);
               return null;
             });
-            if (!ssHit && !ssError && (matchedGroup?.slug || entry.groupSlug)) {
-              ssHit = await lookupBySerial({
-                serial: entry.code,
-                region: entry.region ?? undefined,
-              }).catch((err) => {
-                ssError = err instanceof Error ? err.message : String(err);
-                return null;
-              });
-            }
+          }
+          if (ssHit) {
+            cacheScreenScraperHit(entry.code, ssHit);
+          } else if (!ssError) {
+            cacheScreenScraperMiss(entry.code);
           }
         }
 
@@ -268,10 +282,6 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
                   ? "Barcode not found in ScreenScraper"
                   : "No match in FamiWiki, ScreenScraper, or IGDB",
           };
-        }
-
-        if (ssHit) {
-          cacheScreenScraperHit(entry.code, ssHit);
         }
 
         const boxCoverUrl =
@@ -462,8 +472,10 @@ quickAddRoutes.post("/quick-add", async (c) => {
       try {
         const fullItem = await getItemOr404(inserted.id);
         if (fullItem) {
-          const cachedHit = getCachedScreenScraperHit(entry.code);
-          const ssResult = cachedHit ?? (await scrapeItemFromSources(fullItem));
+          const cachedEntry = getCachedScreenScraperEntry(entry.code);
+          const ssResult = cachedEntry
+            ? cachedEntry.result
+            : await scrapeItemFromSources(fullItem);
           if (ssResult) {
             await saveScreenScraperResult(
               fullItem,

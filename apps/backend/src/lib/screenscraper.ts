@@ -49,6 +49,8 @@ interface ScreenScraperConfig {
   devId: string;
   devPassword: string;
   softname: string;
+  ssId: string;
+  ssPassword: string;
   locale: Locale;
 }
 
@@ -63,12 +65,16 @@ async function getConfig(): Promise<ScreenScraperConfig | null> {
     fromDb.softname ||
     process.env.SCREENSCRAPER_SOFTNAME ||
     "shellf";
+  const ssId = fromDb.ssId || process.env.SCREENSCRAPER_USER || "";
+  const ssPassword = fromDb.ssPassword || process.env.SCREENSCRAPER_PASSWORD || "";
 
   if (!devId || !devPassword) return null;
   return {
     devId,
     devPassword,
     softname,
+    ssId,
+    ssPassword,
     locale: settings.locale ?? "en",
   };
 }
@@ -667,6 +673,9 @@ async function fetchScreenScraperEndpoint(
     devpassword: config.devPassword,
     softname: config.softname,
     output: "json",
+    ...(config.ssId && config.ssPassword
+      ? { ssid: config.ssId, sspassword: config.ssPassword }
+      : {}),
     ...extraParams,
   });
 
