@@ -16,8 +16,32 @@ export interface FamiWikiGameResult {
 
 const FAMIWIKI_API = "https://famiwiki.net/w/api.php";
 
-function stripWikiMarkup(raw: string): string {
-  return raw
+function expandFlagTemplate(raw: string, opts?: FamiWikiLookupOptions): string {
+  return raw.replace(/\{\{flag\|([^}]+)\}\}/gi, (_match, body: string) => {
+    const parts = body.split("|").map((p) => p.trim()).filter(Boolean);
+    const pairs: Array<{ region: string; value: string }> = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      pairs.push({ region: parts[i]!.toLowerCase(), value: parts[i + 1]! });
+    }
+    if (pairs.length === 0) return parts[0] ?? "";
+
+    const preferredRegions =
+      opts?.groupSlug === "nes" || opts?.region === "NTSC-U"
+        ? ["usa", "us", "north america", "na"]
+        : opts?.region === "PAL"
+          ? ["europe", "eur", "eu", "uk", "pal"]
+          : ["japan", "jpn", "jp"];
+
+    const preferred = pairs.find((p) =>
+      preferredRegions.some((r) => p.region === r || p.region.includes(r)),
+    );
+    return (preferred ?? pairs[0]!).value;
+  });
+}
+
+function stripWikiMarkup(raw: string, opts?: FamiWikiLookupOptions): string {
+  return expandFlagTemplate(raw, opts)
+    .replace(/\{\{[^}]+\}\}/g, "")
     .replace(/'''+/g, "")
     .replace(/''/g, "")
     .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, "$1")
@@ -123,21 +147,28 @@ export function parseFamiWikiInfobox(
 
   let releaseDate: string | null = null;
   if (rawRel) {
-    const flagMatch = rawRel.match(/\{\{flag\|[^|}]+\|([^}]+)\}\}/i);
-    releaseDate = flagMatch?.[1]?.trim() ?? stripWikiMarkup(rawRel);
+    const flagMatch = rawRel.match(/\{\{flag\|[^}]+\}\}/i);
+    releaseDate = flagMatch
+      ? stripWikiMarkup(flagMatch[0], opts)
+      : stripWikiMarkup(rawRel, opts);
   }
 
   const effectiveCode = targetCode ?? extractInfoboxCodes(wikitext)[0] ?? null;
   const boxArtFile = pickBestAssetFile(wikitext, /(?:Box Art|Cover)/i, effectiveCode, opts);
-  const cartridgeFile = pickBestAssetFile(wikitext, /Cartridge/i, effectiveCode, opts);
+  const cartridgeFile = pickBestAssetFile(
+    wikitext,
+    /(?:Cartridge|\bCart\b|Cassette)/i,
+    effectiveCode,
+    opts,
+  );
 
   return {
-    title: rawTitle ? stripWikiMarkup(rawTitle) : "",
-    japaneseName: rawJp ? stripWikiMarkup(rawJp) : null,
-    altName: rawAlt ? stripWikiMarkup(rawAlt) : null,
+    title: rawTitle ? stripWikiMarkup(rawTitle, opts) : "",
+    japaneseName: rawJp ? stripWikiMarkup(rawJp, opts) : null,
+    altName: rawAlt ? stripWikiMarkup(rawAlt, opts) : null,
     codes: extractInfoboxCodes(wikitext),
-    developer: rawDev ? stripWikiMarkup(rawDev) : null,
-    publisher: rawPub ? stripWikiMarkup(rawPub) : null,
+    developer: rawDev ? stripWikiMarkup(rawDev, opts) : null,
+    publisher: rawPub ? stripWikiMarkup(rawPub, opts) : null,
     releaseDate,
     boxArtFile,
     cartridgeFile,

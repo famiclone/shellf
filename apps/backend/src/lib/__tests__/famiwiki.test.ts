@@ -146,4 +146,29 @@ describe("parseFamiWikiInfobox", () => {
       "File:Dragon Ball Shenron no Nazo - JPN FC Box Art.png",
     );
   });
+
+  test("expands {{flag|...}} templates in publisher and matches Cart filenames", () => {
+    const wikitext = `{{Infobox-new
+| title = ''Super Star Pro Wrestling''
+| publisher = {{flag|Japan|Pony Canyon|USA|FCI}}
+| developer = Nichibutsu
+| release = {{flag|Japan|December 9, 1989}}
+| product-code = PNF-S9
+}}
+[[File:Super Star Pro Wrestling - JPN FC Cart.png]]`;
+
+    const jp = parseFamiWikiInfobox(wikitext, "PNF-S9", {
+      region: "NTSC-J",
+      groupSlug: "famicom",
+    });
+    expect(jp.publisher).toBe("Pony Canyon");
+    expect(jp.releaseDate).toBe("December 9, 1989");
+    expect(jp.cartridgeFile).toBe("File:Super Star Pro Wrestling - JPN FC Cart.png");
+
+    const us = parseFamiWikiInfobox(wikitext, "PNF-S9", {
+      region: "NTSC-U",
+      groupSlug: "nes",
+    });
+    expect(us.publisher).toBe("FCI");
+  });
 });

@@ -462,7 +462,7 @@ export function GameDetailPage() {
                 const parts = [
                   game.catalogId,
                   meta?.publisher,
-                  meta?.releaseDate?.slice(0, 4),
+                  meta?.releaseDate?.match(/\b(19\d{2}|20\d{2})\b/)?.[1],
                   meta?.developer && meta.developer !== meta.publisher ? meta.developer : null,
                 ].filter(Boolean);
                 return parts.length > 0 ? (
