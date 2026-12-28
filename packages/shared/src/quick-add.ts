@@ -83,6 +83,9 @@ const SERIAL_RULES: SerialRule[] = [
   // NES / Famicom (including third-party FC prefixes like SQF-*, FMC-*)
   { pattern: /^(HVC|FMC|SQF)-/i, groupSlug: "famicom", region: "NTSC-J" },
   { pattern: /^NES-/i, groupSlug: "nes", region: null },
+  // Nintendo Wii
+  { pattern: /^RVL-/i, groupSlug: "wii", region: null },
+  { pattern: /^R[A-Z0-9]{5}$/i, groupSlug: "wii", region: null },
   // Mega Drive / Genesis
   { pattern: /^(GM|T-\d)/i, groupSlug: "megadrive", region: null },
 ];

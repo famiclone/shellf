@@ -1,5 +1,6 @@
 import type { ScrapedMedia } from "@shellf/shared";
 import { lookupFamiWikiByCode, lookupFamiWikiByTitle } from "./famiwiki";
+import { isWiiCode, lookupGameTdbByCode } from "./gametdb";
 import { isGbHwDbCode, lookupGbHwDbByCode } from "./gbhwdb";
 import { isIgdbConfigured, lookupIgdbByTitle } from "./igdb";
 import { isPlayStationCode, lookupPlayStationByCode } from "./psx-gamedb";
@@ -193,7 +194,22 @@ export async function enrichMetadataWithFallbacks(
       )
     : null;
 
-  if (!ssResult && !igdbHit && !wikiHit && !sfcHit && !gbHit && !psHit) {
+  const shouldTryWii =
+    Boolean(item.catalogId) &&
+    (isWiiCode(item.catalogId!) || item.group?.slug === "wii") &&
+    ((!ssResult && !igdbHit) || stillMissingAnyMeta);
+
+  const wiiHit = shouldTryWii
+    ? await lookupGameTdbByCode(item.catalogId!).catch((err) => {
+        console.warn(
+          "[metadata-enricher] GameTDB failed:",
+          err instanceof Error ? err.message : err,
+        );
+        return null;
+      })
+    : null;
+
+  if (!ssResult && !igdbHit && !wikiHit && !sfcHit && !gbHit && !psHit && !wiiHit) {
     return null;
   }
 
@@ -203,11 +219,13 @@ export async function enrichMetadataWithFallbacks(
       ssResult?.coverUrl ??
       igdbHit?.coverUrl ??
       wikiHit?.coverUrl ??
+      wiiHit?.coverUrl ??
       existing?.media?.box2dUrl ??
       null,
     support2dUrl:
       ssResult?.media?.support2dUrl ??
       wikiHit?.cartridgeUrl ??
+      wiiHit?.discUrl ??
       gbHit?.cartridgeUrl ??
       existing?.media?.support2dUrl ??
       null,
@@ -253,6 +271,7 @@ export async function enrichMetadataWithFallbacks(
       sfcHit?.title ??
       gbHit?.title ??
       psHit?.title ??
+      wiiHit?.title ??
       existing?.title ??
       item.title,
     altTitle:
@@ -260,12 +279,14 @@ export async function enrichMetadataWithFallbacks(
       igdbHit?.altTitle ??
       wikiHit?.japaneseName ??
       sfcHit?.japaneseName ??
+      wiiHit?.japaneseName ??
       item.altTitle ??
       null,
     description:
       ssResult?.description ??
       igdbHit?.description ??
       wikiHit?.description ??
+      wiiHit?.description ??
       sfcHit?.description ??
       existing?.description ??
       null,
