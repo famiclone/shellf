@@ -67,7 +67,7 @@ interface SerialRule {
 
 const SERIAL_RULES: SerialRule[] = [
   // PlayStation 1 / 2
-  { pattern: /^(SLPS|SCPS|SLPM|SCPM|PAPX)-/i, groupSlug: "ps1", region: "NTSC-J" },
+  { pattern: /^(SLPS|SCPS|SLPM|SCPM|PAPX|SLKA|SCAJ|PCPX|PBPX|ESPM|ALCH|TCPS|SIPS)-/i, groupSlug: "ps1", region: "NTSC-J" },
   { pattern: /^(SLUS|SCUS)-/i, groupSlug: "ps1", region: "NTSC-U" },
   { pattern: /^(SLES|SCES)-/i, groupSlug: "ps1", region: "PAL" },
   // Super Famicom / SNES

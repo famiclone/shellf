@@ -13,7 +13,16 @@ import {
 import { db } from "../../db";
 import { groups, items, kinds, scrapedMetadata } from "../../db/schema";
 import { lookupFamiWikiByCode, lookupFamiWikiByTitle } from "../../lib/famiwiki";
+import {
+  isGbHwDbCode,
+  lookupGbHwDbByCode,
+  type GbPlatformSlug,
+} from "../../lib/gbhwdb";
 import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
+import {
+  isPlayStationCode,
+  lookupPlayStationByCode,
+} from "../../lib/psx-gamedb";
 import {
   isSuperFamicomCode,
   lookupSuperFamicomByCode,
@@ -219,12 +228,38 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
       const isSfcCandidate =
         entry.codeType === "serial" &&
         (isSuperFamicomCode(entry.code) || matchedGroup?.slug === "snes");
+      const isGbCandidate =
+        entry.codeType === "serial" &&
+        (isGbHwDbCode(entry.code) ||
+          matchedGroup?.slug === "gb" ||
+          matchedGroup?.slug === "gbc" ||
+          matchedGroup?.slug === "gba");
+
+      const isPsCandidate =
+        entry.codeType === "serial" &&
+        (isPlayStationCode(entry.code) ||
+          matchedGroup?.slug === "ps1" ||
+          matchedGroup?.slug === "psx" ||
+          matchedGroup?.slug === "ps2");
 
       try {
         const wikiOpts = {
           region: entry.region,
           groupSlug: matchedGroup?.slug ?? entry.groupSlug,
         };
+        const psHit = isPsCandidate
+          ? await lookupPlayStationByCode(entry.code, null).catch(() => null)
+          : null;
+        const gbHit = isGbCandidate
+          ? await lookupGbHwDbByCode(
+              entry.code,
+              matchedGroup?.slug === "gb" ||
+                matchedGroup?.slug === "gbc" ||
+                matchedGroup?.slug === "gba"
+                ? (matchedGroup.slug as GbPlatformSlug)
+                : null,
+            ).catch(() => null)
+          : null;
         const sfcHit = isSfcCandidate
           ? await lookupSuperFamicomByCode(entry.code).catch(() => null)
           : null;
@@ -233,7 +268,8 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           : isFamiWikiCandidate
             ? await lookupFamiWikiByCode(entry.code, wikiOpts)
             : null;
-        const resolvedTitleHint = wikiHit?.title ?? sfcHit?.title ?? null;
+        const resolvedTitleHint =
+          wikiHit?.title ?? sfcHit?.title ?? gbHit?.title ?? psHit?.title ?? null;
         const wantsFamicom =
           wikiOpts.groupSlug === "famicom" || wikiOpts.region === "NTSC-J";
         const preferredUrlCode = isUrlEntry && wikiHit?.codes.length
@@ -307,7 +343,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           }
         }
 
-        if (!ssHit && !wikiHit && !sfcHit && !isFamiWikiCandidate && entry.codeType === "serial") {
+        if (!ssHit && !wikiHit && !sfcHit && !gbHit && !psHit && !isFamiWikiCandidate && entry.codeType === "serial") {
           wikiHit = await lookupFamiWikiByCode(entry.code, wikiOpts);
         }
 
@@ -318,12 +354,16 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           if (searchTitle) {
             igdbHit = await lookupIgdbByTitle({
               title: searchTitle,
-              groupSlug: matchedGroup?.slug ?? entry.groupSlug,
+              groupSlug:
+                psHit?.platformSlug ??
+                matchedGroup?.slug ??
+                gbHit?.platformSlug ??
+                entry.groupSlug,
             }).catch(() => null);
           }
         }
 
-        if (!ssHit && !wikiHit && !sfcHit && !igdbHit) {
+        if (!ssHit && !wikiHit && !sfcHit && !gbHit && !psHit && !igdbHit) {
           return {
             code: entry.code,
             codeType: entry.codeType,
@@ -346,14 +386,22 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
                 ? "ScreenScraper / IGDB not configured"
                 : entry.codeType === "barcode"
                   ? "Barcode not found in ScreenScraper"
-                  : "No match in FamiWiki, SuperFamicom, ScreenScraper, or IGDB",
+                  : "No match in FamiWiki, SuperFamicom, GBHWDB, ScreenScraper, or IGDB",
           };
         }
 
         const boxCoverUrl =
-          ssHit?.coverUrl ?? wikiHit?.coverUrl ?? igdbHit?.coverUrl ?? sfcHit?.screenshotUrl ?? null;
+          ssHit?.coverUrl ??
+          wikiHit?.coverUrl ??
+          igdbHit?.coverUrl ??
+          sfcHit?.screenshotUrl ??
+          gbHit?.cartridgeUrl ??
+          null;
         const cartCoverUrl =
-          ssHit?.media?.support2dUrl ?? wikiHit?.cartridgeUrl ?? null;
+          ssHit?.media?.support2dUrl ??
+          wikiHit?.cartridgeUrl ??
+          gbHit?.cartridgeUrl ??
+          null;
         const wantsCartArt =
           entry.condition === "cart_only" || entry.condition === "loose";
         const selectedCoverUrl = wantsCartArt
@@ -361,21 +409,36 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           : (boxCoverUrl ?? cartCoverUrl);
 
         const resolvedGroup =
-          matchedGroup ??
-          (sfcHit
-            ? (groupBySlug.get("snes") ?? null)
-            : wikiHit && !entry.code.startsWith("NES-")
-              ? (groupBySlug.get("famicom") ?? null)
-              : null);
+          (psHit
+            ? (groupBySlug.get(psHit.platformSlug) ??
+              (psHit.platformSlug === "psx" ? groupBySlug.get("ps1") : null) ??
+              matchedGroup)
+            : matchedGroup) ??
+          (gbHit
+            ? (groupBySlug.get(gbHit.platformSlug) ?? null)
+            : sfcHit
+              ? (groupBySlug.get("snes") ?? null)
+              : wikiHit && !entry.code.startsWith("NES-")
+                ? (groupBySlug.get("famicom") ?? null)
+                : null);
         const resolvedRegion =
-          entry.region ?? (wikiHit && resolvedGroup?.slug === "famicom" ? "NTSC-J" : null);
+          entry.region ??
+          psHit?.region ??
+          gbHit?.region ??
+          (wikiHit && resolvedGroup?.slug === "famicom" ? "NTSC-J" : null);
 
         return {
           code: resolvedCode,
           codeType: resolvedCodeType,
           status: "ready",
           condition: entry.condition,
-          title: wikiHit?.title ?? sfcHit?.title ?? ssHit?.title ?? igdbHit!.title,
+          title:
+            wikiHit?.title ??
+            sfcHit?.title ??
+            gbHit?.title ??
+            psHit?.title ??
+            ssHit?.title ??
+            igdbHit!.title,
           altTitle:
             wikiHit?.japaneseName ??
             sfcHit?.japaneseName ??
@@ -390,7 +453,9 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
             ssHit?.releaseDate ??
             wikiHit?.releaseDate ??
             sfcHit?.releaseDate ??
+            psHit?.releaseDate ??
             igdbHit?.releaseDate ??
+            gbHit?.year ??
             null,
           description:
             ssHit?.description ??
@@ -404,7 +469,9 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
             ? ssHit.genres
             : igdbHit?.genres?.length
               ? igdbHit.genres
-              : (sfcHit?.genres ?? []),
+              : sfcHit?.genres?.length
+                ? sfcHit.genres
+                : (psHit?.genres ?? []),
           coverUrl: selectedCoverUrl,
           boxCoverUrl,
           cartCoverUrl,

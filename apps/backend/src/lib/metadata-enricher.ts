@@ -1,6 +1,8 @@
 import type { ScrapedMedia } from "@shellf/shared";
 import { lookupFamiWikiByCode, lookupFamiWikiByTitle } from "./famiwiki";
+import { isGbHwDbCode, lookupGbHwDbByCode } from "./gbhwdb";
 import { isIgdbConfigured, lookupIgdbByTitle } from "./igdb";
+import { isPlayStationCode, lookupPlayStationByCode } from "./psx-gamedb";
 import type { ScreenScraperResult } from "./screenscraper";
 import {
   isSuperFamicomCode,
@@ -153,7 +155,45 @@ export async function enrichMetadataWithFallbacks(
       })
     : null;
 
-  if (!ssResult && !igdbHit && !wikiHit && !sfcHit) {
+  const shouldTryGb =
+    Boolean(item.catalogId) &&
+    (isGbHwDbCode(item.catalogId!) ||
+      item.group?.slug === "gb" ||
+      item.group?.slug === "gbc" ||
+      item.group?.slug === "gba") &&
+    ((!ssResult && !igdbHit) || stillMissingCartArt || stillMissingAnyMeta);
+
+  const gbHit = shouldTryGb
+    ? await lookupGbHwDbByCode(item.catalogId!).catch((err) => {
+        console.warn(
+          "[metadata-enricher] GBHWDB failed:",
+          err instanceof Error ? err.message : err,
+        );
+        return null;
+      })
+    : null;
+
+  const shouldTryPs =
+    Boolean(item.catalogId) &&
+    (isPlayStationCode(item.catalogId!) ||
+      item.group?.slug === "psx" ||
+      item.group?.slug === "ps1" ||
+      item.group?.slug === "ps2") &&
+    ((!ssResult && !igdbHit) || stillMissingAnyMeta);
+
+  const psHit = shouldTryPs
+    ? await lookupPlayStationByCode(item.catalogId!, item.group?.slug).catch(
+        (err) => {
+          console.warn(
+            "[metadata-enricher] GameDB-PSX/PS2 failed:",
+            err instanceof Error ? err.message : err,
+          );
+          return null;
+        },
+      )
+    : null;
+
+  if (!ssResult && !igdbHit && !wikiHit && !sfcHit && !gbHit && !psHit) {
     return null;
   }
 
@@ -168,6 +208,7 @@ export async function enrichMetadataWithFallbacks(
     support2dUrl:
       ssResult?.media?.support2dUrl ??
       wikiHit?.cartridgeUrl ??
+      gbHit?.cartridgeUrl ??
       existing?.media?.support2dUrl ??
       null,
     marqueeUrl:
@@ -210,6 +251,8 @@ export async function enrichMetadataWithFallbacks(
       igdbHit?.title ??
       wikiHit?.title ??
       sfcHit?.title ??
+      gbHit?.title ??
+      psHit?.title ??
       existing?.title ??
       item.title,
     altTitle:
@@ -231,6 +274,7 @@ export async function enrichMetadataWithFallbacks(
       ssResult?.developer ??
       igdbHit?.developer ??
       wikiHit?.developer ??
+      psHit?.developer ??
       existing?.developer ??
       null,
     publisher:
@@ -238,6 +282,7 @@ export async function enrichMetadataWithFallbacks(
       igdbHit?.publisher ??
       wikiHit?.publisher ??
       sfcHit?.publisher ??
+      psHit?.publisher ??
       existing?.publisher ??
       null,
     releaseDate:
@@ -245,6 +290,8 @@ export async function enrichMetadataWithFallbacks(
       igdbHit?.releaseDate ??
       wikiHit?.releaseDate ??
       sfcHit?.releaseDate ??
+      psHit?.releaseDate ??
+      gbHit?.year ??
       existing?.releaseDate ??
       null,
     players: ssResult?.players ?? existing?.players ?? null,
@@ -253,7 +300,9 @@ export async function enrichMetadataWithFallbacks(
       ? ssResult.genres
       : igdbHit?.genres?.length
         ? igdbHit.genres
-        : (sfcHit?.genres ?? []),
+        : sfcHit?.genres?.length
+          ? sfcHit.genres
+          : (psHit?.genres ?? []),
     media: mergedMedia,
     detectedRegion: ssResult?.detectedRegion ?? null,
     rawPayload: ssResult?.rawPayload ?? {},

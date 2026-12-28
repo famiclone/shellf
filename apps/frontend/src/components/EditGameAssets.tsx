@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowsClockwiseIcon,
+  ClipboardTextIcon,
   CloudArrowDownIcon,
   DownloadSimpleIcon,
   PlusIcon,
@@ -116,6 +117,80 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
     },
     onError: onAssetError,
   });
+
+  const uploadCoverFile = useCallback(
+    (file: File) => {
+      const ext =
+        file.type === "image/jpeg"
+          ? "jpg"
+          : file.type === "image/webp"
+            ? "webp"
+            : file.type === "image/gif"
+              ? "gif"
+              : "png";
+      const namedFile =
+        file.name && file.name !== "image.png"
+          ? file
+          : new File([file], `cover-${Date.now()}.${ext}`, {
+              type: file.type || "image/png",
+            });
+      uploadMediaMutation.mutate({
+        file: namedFile,
+        type: "box",
+        replace: true,
+      });
+    },
+    [uploadMediaMutation],
+  );
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            event.preventDefault();
+            uploadCoverFile(blob);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [uploadCoverFile]);
+
+  async function handlePasteFromClipboard() {
+    setAssetError("");
+    if (!navigator.clipboard?.read) {
+      setAssetError(t("assets.pasteUnsupported"));
+      return;
+    }
+    try {
+      const clipItems = await navigator.clipboard.read();
+      for (const clipItem of clipItems) {
+        const imgType = clipItem.types.find((type) =>
+          type.startsWith("image/"),
+        );
+        if (imgType) {
+          const blob = await clipItem.getType(imgType);
+          const ext = imgType.split("/")[1]?.replace("jpeg", "jpg") || "png";
+          const file = new File([blob], `cover-${Date.now()}.${ext}`, {
+            type: imgType,
+          });
+          uploadCoverFile(file);
+          return;
+        }
+      }
+      setAssetError(t("assets.pasteNoImage"));
+    } catch (err) {
+      setAssetError(
+        err instanceof Error ? err.message : t("assets.pasteNoImage"),
+      );
+    }
+  }
 
   const deletePatchMutation = useMutation({
     mutationFn: (patchId: number) => api.deletePatch(gameId, patchId),
@@ -287,35 +362,57 @@ export function EditGameAssets({ gameId, game }: EditGameAssetsProps) {
                     ? t("media.box")
                     : t("assets.coverFromScraper")}
                 </span>
-                <button
-                  type="button"
-                  className="btn-danger with-icon"
-                  disabled={isBusy}
-                  onClick={() =>
-                    setPending({
-                      kind: "cover-delete",
-                      source: coverSource,
-                      assetId: boxCover?.id,
-                    })
-                  }
-                >
-                  <TrashIcon aria-hidden />
-                  {t("common.delete")}
-                </button>
+                <div className="actions" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn-secondary with-icon"
+                    disabled={isBusy}
+                    onClick={() => void handlePasteFromClipboard()}
+                  >
+                    <ClipboardTextIcon aria-hidden />
+                    {t("assets.pasteCover")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger with-icon"
+                    disabled={isBusy}
+                    onClick={() =>
+                      setPending({
+                        kind: "cover-delete",
+                        source: coverSource,
+                        assetId: boxCover?.id,
+                      })
+                    }
+                  >
+                    <TrashIcon aria-hidden />
+                    {t("common.delete")}
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
             <div className="edit-asset-empty">
               <span>{t("assets.noCover")}</span>
-              <button
-                type="button"
-                className="btn-secondary with-icon"
-                disabled={isBusy}
-                onClick={() => boxInputRef.current?.click()}
-              >
-                <UploadSimpleIcon aria-hidden />
-                {t("common.upload")}
-              </button>
+              <div className="actions" style={{ gap: "0.45rem", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn-secondary with-icon"
+                  disabled={isBusy}
+                  onClick={() => boxInputRef.current?.click()}
+                >
+                  <UploadSimpleIcon aria-hidden />
+                  {t("common.upload")}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary with-icon"
+                  disabled={isBusy}
+                  onClick={() => void handlePasteFromClipboard()}
+                >
+                  <ClipboardTextIcon aria-hidden />
+                  {t("assets.pasteCover")}
+                </button>
+              </div>
             </div>
           )}
         </section>
