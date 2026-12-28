@@ -307,3 +307,61 @@ export async function lookupFamiWikiByCode(
 
   return null;
 }
+
+export async function lookupFamiWikiByTitle(
+  pageTitle: string,
+): Promise<FamiWikiGameResult | null> {
+  const normalizedTitle = pageTitle.replace(/_/g, " ").trim();
+  if (!normalizedTitle) return null;
+
+  const pageUrl = new URL(FAMIWIKI_API);
+  pageUrl.searchParams.set("action", "query");
+  pageUrl.searchParams.set("titles", normalizedTitle);
+  pageUrl.searchParams.set("redirects", "1");
+  pageUrl.searchParams.set("prop", "revisions|extracts");
+  pageUrl.searchParams.set("exintro", "1");
+  pageUrl.searchParams.set("explaintext", "1");
+  pageUrl.searchParams.set("rvprop", "content");
+  pageUrl.searchParams.set("rvslots", "main");
+  pageUrl.searchParams.set("format", "json");
+
+  const pageRes = await fetch(pageUrl.toString(), {
+    headers: { "User-Agent": "Shellf/0.1 (self-hosted retro catalog)" },
+  });
+  if (!pageRes.ok) return null;
+
+  const pageData = (await pageRes.json()) as {
+    query?: {
+      pages?: Record<
+        string,
+        {
+          missing?: string;
+          title?: string;
+          extract?: string;
+          revisions?: Array<{ slots?: { main?: { "*"?: string } } }>;
+        }
+      >;
+    };
+  };
+
+  const page = Object.values(pageData.query?.pages ?? {})[0];
+  if (!page || "missing" in page) return null;
+  const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
+  if (!wikitext) return null;
+
+  const parsed = parseFamiWikiInfobox(wikitext, null);
+  const [boxUrl, cartUrl] = await Promise.all([
+    parsed.boxArtFile ? fetchImageUrl(parsed.boxArtFile) : Promise.resolve(null),
+    parsed.cartridgeFile ? fetchImageUrl(parsed.cartridgeFile) : Promise.resolve(null),
+  ]);
+  const description = page.extract?.trim() || null;
+
+  return {
+    ...parsed,
+    title: parsed.title || page.title || normalizedTitle,
+    coverUrl: boxUrl ?? cartUrl,
+    cartridgeUrl: cartUrl ?? boxUrl,
+    description,
+    pageTitle: page.title ?? (parsed.title || normalizedTitle),
+  };
+}

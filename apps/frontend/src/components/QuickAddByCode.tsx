@@ -111,6 +111,7 @@ export function QuickAddByCode() {
             items: [
               {
                 code: r.code,
+                codeType: r.codeType,
                 title: r.title!,
                 altTitle: r.altTitle,
                 groupId: r.groupId!,
@@ -268,6 +269,7 @@ export function QuickAddByCode() {
         items: [
           {
             code: row.code,
+            codeType: row.codeType,
             title: row.title,
             altTitle: row.altTitle,
             groupId: row.groupId,

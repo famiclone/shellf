@@ -12,7 +12,7 @@ import {
 } from "@shellf/shared";
 import { db } from "../../db";
 import { groups, items, kinds, scrapedMetadata } from "../../db/schema";
-import { lookupFamiWikiByCode } from "../../lib/famiwiki";
+import { lookupFamiWikiByCode, lookupFamiWikiByTitle } from "../../lib/famiwiki";
 import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
 import { localizeScrapedMedia } from "../../lib/scraped-media-cache";
 import {
@@ -107,6 +107,7 @@ const quickAddBatchSchema = z.object({
     .array(
       z.object({
         code: z.string().min(1),
+        codeType: z.enum(["serial", "barcode", "url"]).optional(),
         title: z.string().min(1),
         altTitle: z.string().nullable().optional(),
         groupId: z.number().int().positive(),
@@ -123,7 +124,7 @@ const quickAddBatchSchema = z.object({
 
 const quickLookupByTitleSchema = z.object({
   code: z.string().min(1),
-  codeType: z.enum(["serial", "barcode"]).default("serial"),
+  codeType: z.enum(["serial", "barcode", "url"]).default("serial"),
   title: z.string().min(1),
   groupId: z.number().int().positive().nullable().optional(),
   groupSlug: z.string().nullable().optional(),
@@ -172,8 +173,11 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
     entries,
     4,
     async (entry): Promise<QuickAddLookupResultItem> => {
-      const normCode = normalizeCatalogId(entry.code)?.toUpperCase() ?? entry.code;
-      const dup = existingByCatalog.get(normCode);
+      const isUrlEntry = entry.codeType === "url";
+      const normCode = isUrlEntry
+        ? null
+        : (normalizeCatalogId(entry.code)?.toUpperCase() ?? entry.code);
+      const dup = normCode ? existingByCatalog.get(normCode) : undefined;
       if (dup) {
         const grp = groupById.get(dup.groupId);
         return {
@@ -208,11 +212,46 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           matchedGroup?.slug === "nes");
 
       try {
-        let wikiHit = isFamiWikiCandidate ? await lookupFamiWikiByCode(entry.code) : null;
+        let wikiHit = isUrlEntry
+          ? await lookupFamiWikiByTitle(entry.code)
+          : isFamiWikiCandidate
+            ? await lookupFamiWikiByCode(entry.code)
+            : null;
+        const resolvedCode =
+          isUrlEntry && wikiHit?.codes[0] ? wikiHit.codes[0] : entry.code;
+        const resolvedCodeType =
+          isUrlEntry && wikiHit?.codes[0] ? ("serial" as const) : entry.codeType;
         let ssHit: ScreenScraperResult | null = null;
         let ssError: string | null = null;
 
-        const cachedEntry = getCachedScreenScraperEntry(entry.code);
+        if (isUrlEntry && wikiHit?.codes[0]) {
+          const urlDup = existingByCatalog.get(
+            normalizeCatalogId(wikiHit.codes[0])?.toUpperCase() ?? wikiHit.codes[0],
+          );
+          if (urlDup) {
+            const grp = groupById.get(urlDup.groupId);
+            return {
+              code: wikiHit.codes[0],
+              codeType: "serial",
+              status: "duplicate",
+              condition: (urlDup.condition as QuickAddLookupResultItem["condition"]) ?? entry.condition,
+              title: urlDup.title,
+              altTitle: wikiHit.japaneseName ?? null,
+              groupId: urlDup.groupId,
+              groupSlug: grp?.slug ?? null,
+              groupName: grp?.name ?? null,
+              region: (urlDup.region as QuickAddLookupResultItem["region"]) ?? entry.region,
+              releaseDate: null,
+              description: null,
+              genres: [],
+              coverUrl: null,
+              existingItemId: urlDup.id,
+              error: "Already in collection",
+            };
+          }
+        }
+
+        const cachedEntry = getCachedScreenScraperEntry(resolvedCode);
         if (cachedEntry) {
           ssHit = cachedEntry.result;
         } else if (ssReady) {
@@ -225,7 +264,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
               ssError = err instanceof Error ? err.message : String(err);
               return null;
             });
-          } else {
+          } else if (!isUrlEntry) {
             ssHit = await lookupBySerial({
               serial: entry.code,
               systemShortName: matchedGroup?.slug ?? entry.groupSlug ?? undefined,
@@ -236,9 +275,9 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
             });
           }
           if (ssHit) {
-            cacheScreenScraperHit(entry.code, ssHit);
-          } else if (!ssError) {
-            cacheScreenScraperMiss(entry.code);
+            cacheScreenScraperHit(resolvedCode, ssHit);
+          } else if (!ssError && !isUrlEntry) {
+            cacheScreenScraperMiss(resolvedCode);
           }
         }
 
@@ -304,8 +343,8 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           entry.region ?? (wikiHit && resolvedGroup?.slug === "famicom" ? "NTSC-J" : null);
 
         return {
-          code: entry.code,
-          codeType: entry.codeType,
+          code: resolvedCode,
+          codeType: resolvedCodeType,
           status: "ready",
           condition: entry.condition,
           title: wikiHit?.title ?? ssHit?.title ?? igdbHit!.title,
@@ -445,7 +484,7 @@ quickAddRoutes.post("/quick-add", async (c) => {
         condition: entry.condition,
         isOwned: parsed.data.isOwned,
         isPirate: false,
-        catalogId: normalizeCatalogId(entry.code),
+        catalogId: entry.codeType === "url" ? null : normalizeCatalogId(entry.code),
       })
       .returning({
         id: items.id,

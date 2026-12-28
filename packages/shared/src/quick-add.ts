@@ -1,6 +1,16 @@
 import type { GameCondition, Region } from "./index";
 
-export type QuickAddCodeType = "serial" | "barcode";
+export type QuickAddCodeType = "serial" | "barcode" | "url";
+
+export function parseFamiWikiPageTitle(raw: string): string | null {
+  const match = raw.trim().match(/^https?:\/\/(?:www\.)?famiwiki\.net\/wiki\/([^?#\s]+)$/i);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]).replace(/_/g, " ").trim() || null;
+  } catch {
+    return match[1].replace(/_/g, " ").trim() || null;
+  }
+}
 
 export interface DetectedCodeInfo {
   code: string;
@@ -97,6 +107,16 @@ function inferRegionFromBarcode(digits: string): Region | null {
 }
 
 export function detectCodeInfo(rawCode: string): DetectedCodeInfo {
+  const wikiTitle = parseFamiWikiPageTitle(rawCode);
+  if (wikiTitle) {
+    return {
+      code: wikiTitle,
+      codeType: "url",
+      groupSlug: "famicom",
+      region: "NTSC-J",
+    };
+  }
+
   const cleaned = rawCode
     .trim()
     .replace(/^[-–—*•:\s]+|[-–—*•:\s.]+$/g, "")
@@ -144,10 +164,13 @@ export function parseQuickAddInput(
   const results: QuickAddEntry[] = [];
 
   for (const chunk of chunks) {
-    const stripped = chunk
-      .replace(/^\s*(?:[-–—*•+]+|\d+[.)])\s*/, "")
-      .replace(/[-–—*•:\s.]+$/, "")
-      .trim();
+    const strippedBullet = chunk.replace(/^\s*(?:[-–—*•+]+|\d+[.)])\s*/, "").trim();
+    const firstToken = strippedBullet.split(/\s+/)[0] ?? "";
+    const isWikiUrl = Boolean(parseFamiWikiPageTitle(firstToken));
+
+    const stripped = isWikiUrl
+      ? strippedBullet
+      : strippedBullet.replace(/[-–—*•:\s.]+$/, "").trim();
     const tokens = stripped.split(/\s+/).filter(Boolean);
     if (tokens.length === 0) continue;
 
@@ -157,13 +180,14 @@ export function parseQuickAddInput(
       const maybeCond = CONDITION_ALIASES[tokens[tokens.length - 1]!.toLowerCase()];
       if (maybeCond) {
         condition = maybeCond;
-        codeToken = tokens.slice(0, -1).join("-");
+        codeToken = isWikiUrl ? tokens[0]! : tokens.slice(0, -1).join("-");
       }
     }
 
     const info = detectCodeInfo(codeToken);
-    if (!info.code || seen.has(info.code)) continue;
-    seen.add(info.code);
+    const dedupeKey = info.code.toLowerCase();
+    if (!info.code || seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
     results.push({ ...info, condition });
   }
 

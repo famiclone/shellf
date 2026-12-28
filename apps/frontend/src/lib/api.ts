@@ -262,7 +262,7 @@ export const api = {
     }),
   quickLookupByTitle: (data: {
     code: string;
-    codeType: "serial" | "barcode";
+    codeType: "serial" | "barcode" | "url";
     title: string;
     groupId?: number | null;
     groupSlug?: string | null;
@@ -278,6 +278,7 @@ export const api = {
     isOwned: boolean;
     items: Array<{
       code: string;
+      codeType?: "serial" | "barcode" | "url";
       title: string;
       altTitle?: string | null;
       groupId: number;

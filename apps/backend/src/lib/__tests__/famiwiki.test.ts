@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseFamiWikiPageTitle, parseQuickAddInput } from "@shellf/shared";
 import {
   extractInfoboxCodes,
   parseFamiWikiInfobox,
@@ -91,5 +92,36 @@ describe("parseFamiWikiInfobox", () => {
       releaseDate: "April 23, 1993",
       codes: ["CAP-DW"],
     });
+  });
+
+  test("parses FamiWiki URLs in quick-add input including trailing dots and conditions", () => {
+    expect(parseFamiWikiPageTitle("https://famiwiki.net/wiki/Super_Mario_Bros.")).toBe(
+      "Super Mario Bros.",
+    );
+    expect(parseFamiWikiPageTitle("https://famiwiki.net/wiki/DuckTales_2")).toBe(
+      "DuckTales 2",
+    );
+    expect(parseFamiWikiPageTitle("HVC-ZL")).toBeNull();
+
+    const entries = parseQuickAddInput(
+      "https://famiwiki.net/wiki/Super_Mario_Bros. cart\nHVC-ZL",
+      "cib",
+    );
+    expect(entries).toEqual([
+      {
+        code: "Super Mario Bros.",
+        codeType: "url",
+        groupSlug: "famicom",
+        region: "NTSC-J",
+        condition: "cart_only",
+      },
+      {
+        code: "HVC-ZL",
+        codeType: "serial",
+        groupSlug: "famicom",
+        region: "NTSC-J",
+        condition: "cib",
+      },
+    ]);
   });
 });
