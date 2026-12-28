@@ -5,6 +5,7 @@ import { runMigrations } from "./db";
 import { startRomLibraryWatcher } from "./lib/rom-library";
 import { startScrapeQueueWorker } from "./lib/scrape-queue";
 import { ensureDataDirs } from "./lib/storage";
+import { localizeAllRemoteScrapedMedia } from "./routes/items/scrape";
 import { groupRoutes } from "./routes/groups";
 import { importQueueRoutes } from "./routes/import-queue";
 import { itemRoutes } from "./routes/items";
@@ -18,6 +19,12 @@ runMigrations();
 if (process.env.NODE_ENV !== "test") {
   startRomLibraryWatcher();
   void startScrapeQueueWorker();
+  void localizeAllRemoteScrapedMedia().catch((err) => {
+    console.warn(
+      "[scraped-media] Startup backfill failed:",
+      err instanceof Error ? err.message : err,
+    );
+  });
 }
 
 export const app = new Hono();

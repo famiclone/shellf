@@ -14,6 +14,7 @@ import { db } from "../../db";
 import { groups, items, kinds, scrapedMetadata } from "../../db/schema";
 import { lookupFamiWikiByCode } from "../../lib/famiwiki";
 import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
+import { localizeScrapedMedia } from "../../lib/scraped-media-cache";
 import {
   isScreenScraperConfigured,
   lookupBySerial,
@@ -455,12 +456,15 @@ quickAddRoutes.post("/quick-add", async (c) => {
     if (!inserted) continue;
 
     if (entry.description || entry.releaseDate || entry.coverUrl) {
+      const localized = entry.coverUrl
+        ? await localizeScrapedMedia(inserted.id, { coverUrl: entry.coverUrl })
+        : { coverUrl: null };
       await db.insert(scrapedMetadata).values({
         itemId: inserted.id,
         title: entry.title.trim(),
         description: entry.description ?? null,
         releaseDate: entry.releaseDate ?? null,
-        coverUrl: entry.coverUrl ?? null,
+        coverUrl: localized.coverUrl,
       });
     }
 

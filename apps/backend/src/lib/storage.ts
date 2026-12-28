@@ -208,6 +208,7 @@ export function deleteItemFiles(item: {
   safeRmDir(join(paths.media, String(item.id)));
   safeRmDir(join(paths.patches, String(item.id)));
   safeRmDir(join(paths.cache, String(item.id)));
+  safeRmDir(join(paths.scrapedCovers, String(item.id)));
   safeRmDir(join(paths.saves, String(item.id)));
   safeRmDir(join(paths.roms, String(item.groupId), String(item.id)));
 }

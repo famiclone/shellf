@@ -250,6 +250,10 @@ export const api = {
     request<{ ok: boolean; deleted: number }>("/import-queue/clear-completed", {
       method: "POST",
     }),
+  localizeScrapedMedia: () =>
+    request<{ checked: number; updated: number }>("/items/localize-media", {
+      method: "POST",
+    }),
   quickLookupCodes: (data: { raw: string; defaultCondition: GameCondition }) =>
     request<{ items: QuickAddLookupResultItem[] }>("/items/quick-lookup", {
       method: "POST",

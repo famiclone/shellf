@@ -11,6 +11,10 @@ import { db } from "../../db";
 import { groups, items, scrapedMetadata } from "../../db/schema";
 import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
 import {
+  isRemoteHttpUrl,
+  localizeScrapedMedia,
+} from "../../lib/scraped-media-cache";
+import {
   consoleNameForGroupSlug,
   lookupProduct,
   PriceChartingError,
@@ -36,18 +40,23 @@ export async function saveScreenScraperResult(
     ? (result.media?.support2dUrl ?? existing?.coverUrl ?? result.coverUrl)
     : (result.coverUrl ?? existing?.coverUrl ?? result.media?.support2dUrl ?? null);
 
+  const localized = await localizeScrapedMedia(itemId, {
+    coverUrl: nextCoverUrl,
+    media: result.media,
+  });
+
   const values = {
     source: "screenscraper" as const,
     externalId: result.externalId,
     title: result.title,
     description: result.description,
-    coverUrl: nextCoverUrl,
+    coverUrl: localized.coverUrl,
     developer: result.developer,
     publisher: result.publisher,
     releaseDate: result.releaseDate,
     players: result.players,
     rating: result.rating,
-    media: result.media,
+    media: localized.media ?? result.media,
     rawPayload: result.rawPayload,
     syncedAt: new Date().toISOString(),
   };
@@ -137,7 +146,79 @@ export async function scrapeItemFromSources(item: ItemWithRelations) {
   return undefined;
 }
 
+export async function localizeAllRemoteScrapedMedia(): Promise<{
+  checked: number;
+  updated: number;
+}> {
+  const rows = await db
+    .select({
+      itemId: scrapedMetadata.itemId,
+      coverUrl: scrapedMetadata.coverUrl,
+      media: scrapedMetadata.media,
+    })
+    .from(scrapedMetadata);
+
+  const candidates = rows.filter((row) => {
+    if (isRemoteHttpUrl(row.coverUrl)) return true;
+    const m = row.media;
+    if (!m) return false;
+    return (
+      isRemoteHttpUrl(m.box2dUrl) ||
+      isRemoteHttpUrl(m.support2dUrl) ||
+      isRemoteHttpUrl(m.marqueeUrl) ||
+      isRemoteHttpUrl(m.screenshotUrl) ||
+      isRemoteHttpUrl(m.titleScreenUrl)
+    );
+  });
+
+  if (candidates.length === 0) {
+    return { checked: 0, updated: 0 };
+  }
+
+  let updated = 0;
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < candidates.length) {
+      const row = candidates[nextIdx++]!;
+      const localized = await localizeScrapedMedia(row.itemId, {
+        coverUrl: row.coverUrl,
+        media: row.media,
+      });
+      const coverChanged = localized.coverUrl !== row.coverUrl;
+      const mediaChanged =
+        JSON.stringify(localized.media ?? null) !==
+        JSON.stringify(row.media ?? null);
+      if (coverChanged || mediaChanged) {
+        await db
+          .update(scrapedMetadata)
+          .set({
+            coverUrl: localized.coverUrl,
+            ...(row.media ? { media: localized.media } : {}),
+          })
+          .where(eq(scrapedMetadata.itemId, row.itemId));
+        updated++;
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(4, candidates.length) }, () => worker()),
+  );
+
+  if (updated > 0) {
+    console.log(
+      `[scraped-media] Localized images for ${updated}/${candidates.length} existing items`,
+    );
+  }
+  return { checked: candidates.length, updated };
+}
+
 export const scrapeRoutes = new Hono();
+
+scrapeRoutes.post("/localize-media", async (c) => {
+  const result = await localizeAllRemoteScrapedMedia();
+  return c.json(result);
+});
 
 scrapeRoutes.post("/scrape-preview", async (c) => {
   const body = await c.req.json();
@@ -317,23 +398,28 @@ scrapeRoutes.post("/:id/scrape", async (c) => {
       const nextCoverUrl = wantsCartArt
         ? (existing?.coverUrl ?? igdbHit.coverUrl)
         : (igdbHit.coverUrl ?? existing?.coverUrl ?? null);
+      const nextMedia = {
+        box2dUrl: igdbHit.coverUrl,
+        support2dUrl: existing?.media?.support2dUrl ?? null,
+        marqueeUrl: existing?.media?.marqueeUrl ?? null,
+        screenshotUrl: igdbHit.screenshots[0] ?? existing?.media?.screenshotUrl ?? null,
+        titleScreenUrl: existing?.media?.titleScreenUrl ?? null,
+      };
+      const localized = await localizeScrapedMedia(id, {
+        coverUrl: nextCoverUrl,
+        media: nextMedia,
+      });
       const values = {
         source: "igdb" as const,
         externalId: igdbHit.externalId,
         title: igdbHit.title,
         description: igdbHit.description,
-        coverUrl: nextCoverUrl,
+        coverUrl: localized.coverUrl,
         developer: igdbHit.developer,
         publisher: igdbHit.publisher,
         releaseDate: igdbHit.releaseDate,
         rating: igdbHit.rating,
-        media: {
-          box2dUrl: igdbHit.coverUrl,
-          support2dUrl: existing?.media?.support2dUrl ?? null,
-          marqueeUrl: existing?.media?.marqueeUrl ?? null,
-          screenshotUrl: igdbHit.screenshots[0] ?? existing?.media?.screenshotUrl ?? null,
-          titleScreenUrl: existing?.media?.titleScreenUrl ?? null,
-        },
+        media: localized.media ?? nextMedia,
         syncedAt: new Date().toISOString(),
       };
       if (existing) {

@@ -5,6 +5,10 @@ import type { MediaSource, MediaType } from "@shellf/shared";
 import { db } from "../../db";
 import { items, mediaAssets, scrapedMetadata } from "../../db/schema";
 import {
+  isScrapedMediaSlot,
+  readScrapedMediaFile,
+} from "../../lib/scraped-media-cache";
+import {
   deleteStoredFile,
   ensureParentDir,
   fileExists,
@@ -147,6 +151,28 @@ mediaRoutes.get("/:id/media/:assetId", async (c) => {
       "Content-Type": asset.mimeType || "application/octet-stream",
       "Content-Length": String(data.length),
       "Content-Disposition": contentDisposition(asset.originalFilename, "inline"),
+    },
+  });
+});
+
+mediaRoutes.get("/:id/scraped-media/:slot", async (c) => {
+  const itemId = Number(c.req.param("id"));
+  const slot = c.req.param("slot");
+  if (!Number.isInteger(itemId) || itemId <= 0 || !isScrapedMediaSlot(slot)) {
+    return c.json({ error: "Невірний параметр медіа" }, 400);
+  }
+
+  const file = readScrapedMediaFile(itemId, slot);
+  if (!file) {
+    return c.json({ error: "Зображення не знайдено" }, 404);
+  }
+
+  return new Response(new Uint8Array(file.data), {
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Length": String(file.data.length),
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Content-Disposition": contentDisposition(file.filename, "inline"),
     },
   });
 });

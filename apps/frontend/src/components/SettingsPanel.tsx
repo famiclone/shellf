@@ -53,6 +53,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const [libraryEnabled, setLibraryEnabled] = useState(true);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<RomLibraryScanResult | null>(null);
+  const [cacheResult, setCacheResult] = useState<{ checked: number; updated: number } | null>(null);
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ["settings"],
@@ -93,6 +94,20 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
     },
     onError: (err) => {
       setLibraryError(err instanceof Error ? err.message : t("common.requestError"));
+    },
+  });
+
+  const localizeMediaMutation = useMutation({
+    mutationFn: api.localizeScrapedMedia,
+    onSuccess: (result) => {
+      setCacheResult(result);
+      setScraperError(null);
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+      queryClient.invalidateQueries({ queryKey: ["item"] });
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+    },
+    onError: (err) => {
+      setScraperError(err instanceof Error ? err.message : t("common.requestError"));
     },
   });
 
@@ -350,13 +365,33 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                     />
                   </label>
                   {scraperError && <p className="error">{scraperError}</p>}
-                  <button
-                    type="submit"
-                    className="btn-primary"
-                    disabled={saveMutation.isPending}
-                  >
-                    {saveMutation.isPending ? t("common.saving") : t("common.save")}
-                  </button>
+                  {cacheResult && (
+                    <p className="settings-hint">
+                      {t("settings.scraperCacheResult", {
+                        updated: cacheResult.updated,
+                        checked: cacheResult.checked,
+                      })}
+                    </p>
+                  )}
+                  <div className="actions" style={{ gap: "0.5rem" }}>
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={saveMutation.isPending}
+                    >
+                      {saveMutation.isPending ? t("common.saving") : t("common.save")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={localizeMediaMutation.isPending || saveMutation.isPending}
+                      onClick={() => localizeMediaMutation.mutate()}
+                    >
+                      {localizeMediaMutation.isPending
+                        ? t("settings.scraperCachingMedia")
+                        : t("settings.scraperCacheMedia")}
+                    </button>
+                  </div>
                 </form>
               </section>
             )}
