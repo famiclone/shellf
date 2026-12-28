@@ -576,6 +576,20 @@ export function BulkImportProvider({ children }: { children: ReactNode }) {
               <CheckIcon aria-hidden />
               {t("bulkImport.keepSeparate")}
             </button>
+            <button
+              type="button"
+              className="btn-secondary bulk-btn-sm with-icon"
+              disabled={resolveMutation.isPending}
+              onClick={() =>
+                resolveMutation.mutate({
+                  jobId: job.id,
+                  action: "dismiss",
+                })
+              }
+            >
+              <XIcon aria-hidden />
+              {t("bulkImport.dismiss")}
+            </button>
           </div>
         ) : (
           <div className="bulk-review-actions-col">
@@ -1033,10 +1047,7 @@ export function BulkImportProvider({ children }: { children: ReactNode }) {
                   </div>
                 ) : (
                   <div className="bulk-review-pane">
-                    {queueStatus &&
-                      queueStatus.problemJobs.some(
-                        (j) => j.status === "failed" || j.status === "unmatched",
-                      ) && (
+                    {queueStatus && queueStatus.problemJobs.length > 0 && (
                         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
                           <button
                             type="button"

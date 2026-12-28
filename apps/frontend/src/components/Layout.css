@@ -1102,6 +1102,11 @@ a.action-menu-item:hover {
   background: transparent;
   color: var(--text);
   border: none;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
   white-space: nowrap;
 }
 
@@ -2359,4 +2364,122 @@ a.action-menu-item:hover {
   border-radius: 2px;
   padding: 0 1px;
   font-weight: 700;
+}
+
+.cover-lightbox-trigger {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+button.reference-media-tile {
+  cursor: zoom-in;
+}
+
+.my-copy-photo-trigger {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.image-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: rgba(7, 9, 14, 0.88);
+  backdrop-filter: blur(6px);
+}
+
+.image-lightbox-stage {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  width: min(92vw, 1200px);
+  height: 90vh;
+}
+
+.image-lightbox-stage img {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  border-radius: 10px;
+}
+
+.image-lightbox-caption {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.88rem;
+  color: #f3f4f6;
+}
+
+.image-lightbox-counter {
+  color: rgba(243, 244, 246, 0.65);
+  font-variant-numeric: tabular-nums;
+}
+
+.image-lightbox-close,
+.image-lightbox-nav {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(17, 24, 39, 0.72);
+  color: #f9fafb;
+  cursor: pointer;
+}
+
+.image-lightbox-close:hover,
+.image-lightbox-nav:hover {
+  background: rgba(31, 41, 55, 0.92);
+}
+
+.image-lightbox-close {
+  top: 1.25rem;
+  right: 1.25rem;
+}
+
+.image-lightbox-nav {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.image-lightbox-nav--prev {
+  left: 1.25rem;
+}
+
+.image-lightbox-nav--next {
+  right: 1.25rem;
+}
+
+.image-lightbox-close svg,
+.image-lightbox-nav svg {
+  width: 1.2rem;
+  height: 1.2rem;
 }

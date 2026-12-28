@@ -40,6 +40,7 @@ import { GamePatchesPanel } from "../components/GamePatchesPanel";
 import { useAlerts } from "../lib/alerts";
 import { api, getItemCover, getItemTagList } from "../lib/api";
 import { BoxArtImage } from "../components/BoxArtImage";
+import { ImageLightbox, type LightboxImageItem } from "../components/ImageLightbox";
 import { useI18n, type MessageKey } from "../lib/i18n";
 
 type AttachedFile = {
@@ -70,6 +71,8 @@ export function GameDetailPage() {
   const [currency, setCurrency] = useState("UAH");
   const [catalogId, setCatalogId] = useState("");
   const [notes, setNotes] = useState("");
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [showPhysicalCopyPanel] = useState(false);
 
   const { t, numberLocale, locale } = useI18n();
   const { notify } = useAlerts();
@@ -312,6 +315,22 @@ export function GameDetailPage() {
   const tagList = getItemTagList(game);
   const meta = game.scrapedMetadata;
 
+  const lightboxImages: LightboxImageItem[] = [
+    ...(cover ? [{ url: cover, label: game.title }] : []),
+    ...referenceArtwork
+      .filter((art) => art.url !== cover)
+      .map((art) => ({ url: art.url, label: art.label })),
+    ...userCopyPhotos.map((photo) => ({
+      url: api.getMediaUrl(itemId, photo.id),
+      label: photo.originalFilename,
+    })),
+  ];
+
+  function openLightboxForUrl(url: string) {
+    const idx = lightboxImages.findIndex((img) => img.url === url);
+    setLightboxIndex(idx >= 0 ? idx : 0);
+  }
+
   return (
     <div>
       <header className="page-header" style={{ marginBottom: "1rem" }}>
@@ -329,13 +348,20 @@ export function GameDetailPage() {
           >
             {cover ? (
               <>
-                <BoxArtImage
-                  src={cover}
-                  alt={game.title}
-                  aspectRatio={coverAspect}
-                  rotation={coverRotation}
-                  layout="intrinsic"
-                />
+                <button
+                  type="button"
+                  className="cover-lightbox-trigger"
+                  aria-label={game.title}
+                  onClick={() => openLightboxForUrl(cover)}
+                >
+                  <BoxArtImage
+                    src={cover}
+                    alt={game.title}
+                    aspectRatio={coverAspect}
+                    rotation={coverRotation}
+                    layout="intrinsic"
+                  />
+                </button>
                 <button
                   type="button"
                   className="cover-rotate-btn"
@@ -600,16 +626,15 @@ export function GameDetailPage() {
               <h3 style={{ marginBottom: "0.75rem" }}>{t("game.referenceMedia")}</h3>
               <div className="reference-media-strip">
                 {referenceArtwork.map((art) => (
-                  <a
+                  <button
                     key={art.key}
-                    href={art.url}
-                    target="_blank"
-                    rel="noreferrer"
+                    type="button"
                     className="reference-media-tile"
                     title={art.label}
+                    onClick={() => openLightboxForUrl(art.url)}
                   >
                     <img src={art.url} alt={art.label} loading="lazy" />
-                  </a>
+                  </button>
                 ))}
               </div>
             </div>
@@ -617,10 +642,14 @@ export function GameDetailPage() {
 
           {!isWishlist && isOwned && (
             <section className="card physical-copy-panel" style={{ marginBottom: "1rem" }}>
+              {/* Physical copy form & PriceCharting temporarily hidden on detail page (editable via Edit) */}
+              {showPhysicalCopyPanel && (
               <div className="section-card-header">
                 <h3>{t("game.physicalCopy")}</h3>
               </div>
+              )}
 
+              {showPhysicalCopyPanel && (
               <div className="physical-copy-grid">
                 <form className="physical-copy-form" onSubmit={handleSavePhysicalDetails}>
                   <div className="form-group">
@@ -830,6 +859,7 @@ export function GameDetailPage() {
                   })()}
                 </div>
               </div>
+              )}
 
               <div className="my-copy-photos-section">
                 <h4>{t("game.myCopyPhotos")}</h4>
@@ -875,9 +905,14 @@ export function GameDetailPage() {
                       const url = api.getMediaUrl(itemId, photo.id);
                       return (
                         <div key={photo.id} className="my-copy-photo-card">
-                          <a href={url} target="_blank" rel="noreferrer">
+                          <button
+                            type="button"
+                            className="my-copy-photo-trigger"
+                            aria-label={photo.originalFilename}
+                            onClick={() => openLightboxForUrl(url)}
+                          >
                             <img src={url} alt={photo.originalFilename} loading="lazy" />
-                          </a>
+                          </button>
                           <button
                             type="button"
                             className="my-copy-photo-delete"
@@ -1039,6 +1074,13 @@ export function GameDetailPage() {
           </div>
         </div>
       </div>
+
+      <ImageLightbox
+        images={lightboxImages}
+        index={lightboxIndex}
+        onChangeIndex={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
     </div>
   );
 }

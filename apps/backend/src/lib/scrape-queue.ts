@@ -758,7 +758,7 @@ export async function clearCompletedImportJobs(): Promise<{ deleted: number }> {
 export async function dismissProblemImportJobs(): Promise<{ deleted: number }> {
   const deleted = await db
     .delete(scrapeQueue)
-    .where(inArray(scrapeQueue.status, ["failed", "unmatched"]))
+    .where(inArray(scrapeQueue.status, ["failed", "unmatched", "conflict"]))
     .returning({ id: scrapeQueue.id });
   return { deleted: deleted.length };
 }
