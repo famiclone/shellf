@@ -9,6 +9,7 @@ import {
 } from "@shellf/shared";
 import { db } from "../../db";
 import { groups, items, scrapedMetadata } from "../../db/schema";
+import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
 import {
   consoleNameForGroupSlug,
   lookupProduct,
@@ -257,20 +258,108 @@ scrapeRoutes.post("/:id/scrape", async (c) => {
     return c.json({ error: "Scrape не підтримується для цього kind" }, 400);
   }
 
+  let ssResult: ScreenScraperResult | undefined;
+  let ssError: unknown = null;
   try {
-    const result = await scrapeItemFromSources(item);
+    ssResult = await scrapeItemFromSources(item);
+  } catch (err) {
+    ssError = err;
+    console.warn("[scrape] ScreenScraper failed:", err instanceof Error ? err.message : err);
+  }
 
-    if (!result) {
-      return c.json({ error: "Айтем не знайдено в ScreenScraper" }, 404);
+  const igdbReady = isIgdbConfigured();
+  const needsIgdb =
+    igdbReady &&
+    (!ssResult || !ssResult.description || !ssResult.altTitle);
+  const igdbHit = needsIgdb
+    ? await lookupIgdbByTitle({
+        title: ssResult?.title ?? item.title,
+        groupSlug: item.group?.slug,
+      }).catch((err) => {
+        console.warn("[scrape] IGDB failed:", err instanceof Error ? err.message : err);
+        return null;
+      })
+    : null;
+
+  if (!ssResult && !igdbHit) {
+    if (ssError) {
+      const msg = ssError instanceof Error ? ssError.message : "Помилка ScreenScraper";
+      return c.json({ error: msg }, 502);
     }
+    return c.json({ error: "Айтем не знайдено в ScreenScraper або IGDB" }, 404);
+  }
 
-    await saveScreenScraperResult(item, result, item.scrapedMetadata);
+  try {
+    if (ssResult) {
+      const merged: ScreenScraperResult = igdbHit
+        ? {
+            ...ssResult,
+            altTitle: ssResult.altTitle ?? igdbHit.altTitle,
+            description: ssResult.description ?? igdbHit.description,
+            developer: ssResult.developer ?? igdbHit.developer,
+            publisher: ssResult.publisher ?? igdbHit.publisher,
+            releaseDate: ssResult.releaseDate ?? igdbHit.releaseDate,
+            rating: ssResult.rating ?? igdbHit.rating,
+            coverUrl: ssResult.coverUrl ?? igdbHit.coverUrl,
+            genres: ssResult.genres.length ? ssResult.genres : igdbHit.genres,
+            media: {
+              ...ssResult.media,
+              screenshotUrl:
+                ssResult.media.screenshotUrl ?? igdbHit.screenshots[0] ?? null,
+            },
+          }
+        : ssResult;
+      await saveScreenScraperResult(item, merged, item.scrapedMetadata);
+    } else if (igdbHit) {
+      const existing = item.scrapedMetadata;
+      const wantsCartArt =
+        item.condition === "cart_only" || item.condition === "loose";
+      const nextCoverUrl = wantsCartArt
+        ? (existing?.coverUrl ?? igdbHit.coverUrl)
+        : (igdbHit.coverUrl ?? existing?.coverUrl ?? null);
+      const values = {
+        source: "igdb" as const,
+        externalId: igdbHit.externalId,
+        title: igdbHit.title,
+        description: igdbHit.description,
+        coverUrl: nextCoverUrl,
+        developer: igdbHit.developer,
+        publisher: igdbHit.publisher,
+        releaseDate: igdbHit.releaseDate,
+        rating: igdbHit.rating,
+        media: {
+          box2dUrl: igdbHit.coverUrl,
+          support2dUrl: existing?.media?.support2dUrl ?? null,
+          marqueeUrl: existing?.media?.marqueeUrl ?? null,
+          screenshotUrl: igdbHit.screenshots[0] ?? existing?.media?.screenshotUrl ?? null,
+          titleScreenUrl: existing?.media?.titleScreenUrl ?? null,
+        },
+        syncedAt: new Date().toISOString(),
+      };
+      if (existing) {
+        await db
+          .update(scrapedMetadata)
+          .set(values)
+          .where(eq(scrapedMetadata.itemId, id));
+      } else {
+        await db.insert(scrapedMetadata).values({ itemId: id, ...values });
+      }
+      if (!item.altTitle && igdbHit.altTitle) {
+        await db
+          .update(items)
+          .set({ altTitle: igdbHit.altTitle, updatedAt: new Date().toISOString() })
+          .where(eq(items.id, id));
+      }
+      if (igdbHit.genres.length > 0) {
+        await attachTagNames(id, igdbHit.genres);
+      }
+    }
 
     const updated = await getItemOr404(id);
     return c.json(updated);
   } catch (err) {
     console.error("[scrape]", err);
-    const message = err instanceof Error ? err.message : "Помилка ScreenScraper";
+    const message = err instanceof Error ? err.message : "Помилка скрейпінгу";
     return c.json({ error: message }, 502);
   }
 });

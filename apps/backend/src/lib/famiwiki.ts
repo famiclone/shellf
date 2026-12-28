@@ -10,6 +10,7 @@ export interface FamiWikiGameResult {
   cartridgeFile: string | null;
   coverUrl: string | null;
   cartridgeUrl: string | null;
+  description: string | null;
   pageTitle: string;
 }
 
@@ -92,7 +93,7 @@ function pickBestAssetFile(
 export function parseFamiWikiInfobox(
   wikitext: string,
   targetCode?: string | null,
-): Omit<FamiWikiGameResult, "coverUrl" | "cartridgeUrl" | "pageTitle"> {
+): Omit<FamiWikiGameResult, "coverUrl" | "cartridgeUrl" | "description" | "pageTitle"> {
   const rawTitle =
     getInfoboxField(wikitext, "title") ?? getInfoboxField(wikitext, "name");
   const rawJp = getInfoboxField(wikitext, "japanese-name");
@@ -179,6 +180,7 @@ export function parseFamiWikiSoftwareListRow(
       cartridgeFile: null,
       coverUrl: null,
       cartridgeUrl: null,
+      description: null,
       pageTitle: SOFTWARE_LIST_TITLE,
     };
   }
@@ -249,7 +251,9 @@ export async function lookupFamiWikiByCode(
     const pageUrl = new URL(FAMIWIKI_API);
     pageUrl.searchParams.set("action", "query");
     pageUrl.searchParams.set("titles", candidateTitles.join("|"));
-    pageUrl.searchParams.set("prop", "revisions");
+    pageUrl.searchParams.set("prop", "revisions|extracts");
+    pageUrl.searchParams.set("exintro", "1");
+    pageUrl.searchParams.set("explaintext", "1");
     pageUrl.searchParams.set("rvprop", "content");
     pageUrl.searchParams.set("rvslots", "main");
     pageUrl.searchParams.set("format", "json");
@@ -264,6 +268,7 @@ export async function lookupFamiWikiByCode(
             string,
             {
               title?: string;
+              extract?: string;
               revisions?: Array<{ slots?: { main?: { "*"?: string } } }>;
             }
           >;
@@ -281,11 +286,13 @@ export async function lookupFamiWikiByCode(
           parsed.boxArtFile ? fetchImageUrl(parsed.boxArtFile) : Promise.resolve(null),
           parsed.cartridgeFile ? fetchImageUrl(parsed.cartridgeFile) : Promise.resolve(null),
         ]);
+        const description = page.extract?.trim() || null;
         return {
           ...parsed,
           title: parsed.title || page.title || normalizedCode,
           coverUrl: boxUrl ?? cartUrl,
           cartridgeUrl: cartUrl ?? boxUrl,
+          description,
           pageTitle: page.title ?? parsed.title,
         };
       }

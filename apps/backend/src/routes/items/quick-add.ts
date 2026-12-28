@@ -307,6 +307,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           description:
             ssHit?.description ??
             igdbHit?.description ??
+            wikiHit?.description ??
             (wikiHit?.japaneseName
               ? `${wikiHit.japaneseName}${wikiHit.altName ? ` · ${wikiHit.altName}` : ""}`
               : null),
