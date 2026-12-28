@@ -647,6 +647,11 @@ export async function resolveImportQueueJob(
 
   const now = new Date().toISOString();
 
+  if (input.action === "dismiss") {
+    await db.delete(scrapeQueue).where(eq(scrapeQueue.id, jobId));
+    return { ok: true, action: "dismiss" };
+  }
+
   if (input.action === "keep_both") {
     const existingMeta = await db.query.scrapedMetadata.findFirst({
       where: eq(scrapedMetadata.itemId, job.itemId),
@@ -746,6 +751,14 @@ export async function clearCompletedImportJobs(): Promise<{ deleted: number }> {
   const deleted = await db
     .delete(scrapeQueue)
     .where(eq(scrapeQueue.status, "completed"))
+    .returning({ id: scrapeQueue.id });
+  return { deleted: deleted.length };
+}
+
+export async function dismissProblemImportJobs(): Promise<{ deleted: number }> {
+  const deleted = await db
+    .delete(scrapeQueue)
+    .where(inArray(scrapeQueue.status, ["failed", "unmatched"]))
     .returning({ id: scrapeQueue.id });
   return { deleted: deleted.length };
 }

@@ -112,16 +112,20 @@ export async function enrichMetadataWithFallbacks(
     Boolean(item.catalogId || isFamicomOrNes) &&
     ((!ssResult && !igdbHit) || stillMissingAnyMeta);
 
+  const wikiOpts = { region: item.region, groupSlug: item.group?.slug };
+  const hasMismatchedNesCode =
+    (isFamicomOrNes && item.group?.slug === "famicom" || item.region === "NTSC-J") &&
+    Boolean(item.catalogId?.toUpperCase().startsWith("NES-"));
   const wikiHit = shouldTryFamiWiki
-    ? item.catalogId
-      ? await lookupFamiWikiByCode(item.catalogId).catch((err) => {
+    ? item.catalogId && !hasMismatchedNesCode
+      ? await lookupFamiWikiByCode(item.catalogId, wikiOpts).catch((err) => {
           console.warn(
             "[metadata-enricher] FamiWiki by code failed:",
             err instanceof Error ? err.message : err,
           );
           return null;
         })
-      : await lookupFamiWikiByTitle(item.title).catch((err) => {
+      : await lookupFamiWikiByTitle(item.title, wikiOpts).catch((err) => {
           console.warn(
             "[metadata-enricher] FamiWiki by title failed:",
             err instanceof Error ? err.message : err,

@@ -1525,6 +1525,7 @@ export const RESOLVE_IMPORT_JOB_ACTIONS = [
   "keep_both",
   "merge_into_existing",
   "retry_scrape",
+  "dismiss",
 ] as const;
 
 export type ResolveImportJobAction = (typeof RESOLVE_IMPORT_JOB_ACTIONS)[number];

@@ -16,6 +16,7 @@ import {
   scrapedMetadata,
   tags,
 } from "../../db/schema";
+import { matchesItemSearch } from "../../lib/item-search";
 import { deleteItemFiles } from "../../lib/storage";
 import {
   resolveTagIds,
@@ -81,9 +82,7 @@ itemRoutes.get("/", async (c) => {
   });
 
   const filtered = search
-    ? allItems.filter((g) =>
-        g.title.toLowerCase().includes(search.toLowerCase()),
-      )
+    ? allItems.filter((g) => matchesItemSearch(g, search))
     : allItems;
 
   return c.json(filtered.map(shapeItemWithTags));

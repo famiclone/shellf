@@ -44,15 +44,32 @@ export function extractInfoboxCodes(wikitext: string): string[] {
   return Array.from(new Set(matches.map((c) => c.toUpperCase())));
 }
 
-function scoreAssetFile(fileName: string, targetCode?: string | null): number {
+export interface FamiWikiLookupOptions {
+  region?: string | null;
+  groupSlug?: string | null;
+}
+
+function scoreAssetFile(
+  fileName: string,
+  targetCode?: string | null,
+  opts?: FamiWikiLookupOptions,
+): number {
   const upper = fileName.toUpperCase();
   const code = (targetCode ?? "").toUpperCase();
-  const isFamicomCode = code.startsWith("HVC-") || /^RC\d{3,4}/.test(code);
   const isFdsCode = code.startsWith("FMC-");
-  const isNesCode = code.startsWith("NES-");
+  const wantsFamicom =
+    !isFdsCode &&
+    (opts?.groupSlug === "famicom" ||
+      opts?.region === "NTSC-J" ||
+      code.startsWith("HVC-") ||
+      /^RC\d{3,4}/.test(code));
+  const isNesCode =
+    !wantsFamicom &&
+    !isFdsCode &&
+    (code.startsWith("NES-") || opts?.groupSlug === "nes" || opts?.region === "NTSC-U");
 
   let score = 0;
-  if (isFamicomCode) {
+  if (wantsFamicom) {
     if (/\bJPN\b.*\bFC\b|\bFC\b.*\bJPN\b/.test(upper)) score += 100;
     else if (/\bFC\b/.test(upper)) score += 70;
     if (/\bJPN\b|\bJP\b/.test(upper)) score += 30;
@@ -76,6 +93,7 @@ function pickBestAssetFile(
   wikitext: string,
   kindPattern: RegExp,
   targetCode?: string | null,
+  opts?: FamiWikiLookupOptions,
 ): string | null {
   const all = Array.from(
     new Set(
@@ -86,13 +104,14 @@ function pickBestAssetFile(
   ).filter((f) => kindPattern.test(f));
 
   if (all.length === 0) return null;
-  all.sort((a, b) => scoreAssetFile(b, targetCode) - scoreAssetFile(a, targetCode));
+  all.sort((a, b) => scoreAssetFile(b, targetCode, opts) - scoreAssetFile(a, targetCode, opts));
   return all[0] ?? null;
 }
 
 export function parseFamiWikiInfobox(
   wikitext: string,
   targetCode?: string | null,
+  opts?: FamiWikiLookupOptions,
 ): Omit<FamiWikiGameResult, "coverUrl" | "cartridgeUrl" | "description" | "pageTitle"> {
   const rawTitle =
     getInfoboxField(wikitext, "title") ?? getInfoboxField(wikitext, "name");
@@ -109,8 +128,8 @@ export function parseFamiWikiInfobox(
   }
 
   const effectiveCode = targetCode ?? extractInfoboxCodes(wikitext)[0] ?? null;
-  const boxArtFile = pickBestAssetFile(wikitext, /(?:Box Art|Cover)/i, effectiveCode);
-  const cartridgeFile = pickBestAssetFile(wikitext, /Cartridge/i, effectiveCode);
+  const boxArtFile = pickBestAssetFile(wikitext, /(?:Box Art|Cover)/i, effectiveCode, opts);
+  const cartridgeFile = pickBestAssetFile(wikitext, /Cartridge/i, effectiveCode, opts);
 
   return {
     title: rawTitle ? stripWikiMarkup(rawTitle) : "",
@@ -224,6 +243,7 @@ async function fetchSoftwareListWikitext(): Promise<string | null> {
 
 export async function lookupFamiWikiByCode(
   code: string,
+  opts?: FamiWikiLookupOptions,
 ): Promise<FamiWikiGameResult | null> {
   const normalizedCode = code.trim().toUpperCase();
   if (!normalizedCode) return null;
@@ -279,7 +299,7 @@ export async function lookupFamiWikiByCode(
       for (const page of pages) {
         const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
         if (!wikitext) continue;
-        const parsed = parseFamiWikiInfobox(wikitext, normalizedCode);
+        const parsed = parseFamiWikiInfobox(wikitext, normalizedCode, opts);
         if (!parsed.codes.includes(normalizedCode)) continue;
 
         const [boxUrl, cartUrl] = await Promise.all([
@@ -310,6 +330,7 @@ export async function lookupFamiWikiByCode(
 
 export async function lookupFamiWikiByTitle(
   pageTitle: string,
+  opts?: FamiWikiLookupOptions,
 ): Promise<FamiWikiGameResult | null> {
   const normalizedTitle = pageTitle.replace(/_/g, " ").trim();
   if (!normalizedTitle) return null;
@@ -349,7 +370,16 @@ export async function lookupFamiWikiByTitle(
   const wikitext = page.revisions?.[0]?.slots?.main?.["*"];
   if (!wikitext) return null;
 
-  const parsed = parseFamiWikiInfobox(wikitext, null);
+  const parsed = parseFamiWikiInfobox(wikitext, null, opts);
+  const wantsFamicom =
+    opts?.groupSlug === "famicom" || opts?.region === "NTSC-J";
+  const orderedCodes = wantsFamicom
+    ? [...parsed.codes].sort((a, b) => {
+        const aIsNes = /^NES-/i.test(a) ? 1 : 0;
+        const bIsNes = /^NES-/i.test(b) ? 1 : 0;
+        return aIsNes - bIsNes;
+      })
+    : parsed.codes;
   const [boxUrl, cartUrl] = await Promise.all([
     parsed.boxArtFile ? fetchImageUrl(parsed.boxArtFile) : Promise.resolve(null),
     parsed.cartridgeFile ? fetchImageUrl(parsed.cartridgeFile) : Promise.resolve(null),
@@ -358,6 +388,7 @@ export async function lookupFamiWikiByTitle(
 
   return {
     ...parsed,
+    codes: orderedCodes,
     title: parsed.title || page.title || normalizedTitle,
     coverUrl: boxUrl ?? cartUrl,
     cartridgeUrl: cartUrl ?? boxUrl,

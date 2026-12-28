@@ -217,6 +217,7 @@ export function ItemsPage() {
   const { openFilePicker } = useBulkImport();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTag = searchParams.get("tag") ?? "";
+  const activeSearch = searchParams.get("search") ?? "";
   const ownership = parseOwnershipParam(searchParams.get("isOwned"));
   const isOwnedParam = ownershipToQueryBoolean(ownership);
   const [view, setView] = useState<ItemsView>(() => readStoredView());
@@ -237,12 +238,17 @@ export function ItemsPage() {
   const { data: items, isLoading, error } = useQuery({
     queryKey: [
       "items",
-      { tag: activeTag || undefined, isOwned: isOwnedParam },
+      {
+        tag: activeTag || undefined,
+        isOwned: isOwnedParam,
+        search: activeSearch || undefined,
+      },
     ],
     queryFn: () =>
       api.getItems({
         ...(activeTag ? { tag: activeTag } : {}),
         ...(isOwnedParam !== undefined ? { isOwned: isOwnedParam } : {}),
+        ...(activeSearch ? { search: activeSearch } : {}),
       }),
   });
 
@@ -295,13 +301,19 @@ export function ItemsPage() {
     );
   }, [items]);
 
-  function updateFilters(next: { tag?: string; ownership?: OwnershipFilter }) {
+  function updateFilters(next: {
+    tag?: string;
+    ownership?: OwnershipFilter;
+    search?: string;
+  }) {
     const nextTag = next.tag !== undefined ? next.tag : activeTag;
     const nextOwn = next.ownership !== undefined ? next.ownership : ownership;
+    const nextSearch = next.search !== undefined ? next.search : activeSearch;
     const params: Record<string, string> = {};
     if (nextTag) params.tag = nextTag;
     if (nextOwn === "owned") params.isOwned = "true";
     if (nextOwn === "digital") params.isOwned = "false";
+    if (nextSearch) params.search = nextSearch;
     setSearchParams(params);
   }
 

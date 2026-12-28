@@ -436,7 +436,7 @@ export function BulkImportProvider({ children }: { children: ReactNode }) {
       query,
     }: {
       jobId: number;
-      action: "keep_both" | "merge_into_existing" | "retry_scrape";
+      action: "keep_both" | "merge_into_existing" | "retry_scrape" | "dismiss";
       query?: string;
     }) => api.resolveImportJob(jobId, { action, query }),
     onSuccess: () => {
@@ -451,6 +451,13 @@ export function BulkImportProvider({ children }: { children: ReactNode }) {
 
   const clearCompletedMutation = useMutation({
     mutationFn: api.clearCompletedImportJobs,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["import-queue-status"] });
+    },
+  });
+
+  const dismissProblemsMutation = useMutation({
+    mutationFn: api.dismissProblemImportJobs,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["import-queue-status"] });
     },
@@ -600,6 +607,20 @@ export function BulkImportProvider({ children }: { children: ReactNode }) {
                 >
                   <ArrowsClockwiseIcon aria-hidden />
                   {t("bulkImport.retryScrape")}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary bulk-btn-sm with-icon"
+                  disabled={resolveMutation.isPending}
+                  onClick={() =>
+                    resolveMutation.mutate({
+                      jobId: job.id,
+                      action: "dismiss",
+                    })
+                  }
+                >
+                  <XIcon aria-hidden />
+                  {t("bulkImport.dismiss")}
                 </button>
               </div>
             ) : (
@@ -1012,6 +1033,22 @@ export function BulkImportProvider({ children }: { children: ReactNode }) {
                   </div>
                 ) : (
                   <div className="bulk-review-pane">
+                    {queueStatus &&
+                      queueStatus.problemJobs.some(
+                        (j) => j.status === "failed" || j.status === "unmatched",
+                      ) && (
+                        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
+                          <button
+                            type="button"
+                            className="btn-secondary bulk-btn-sm with-icon"
+                            disabled={dismissProblemsMutation.isPending}
+                            onClick={() => dismissProblemsMutation.mutate()}
+                          >
+                            <XIcon aria-hidden />
+                            {t("bulkImport.clearProblems")}
+                          </button>
+                        </div>
+                      )}
                     {!queueStatus || queueStatus.problemJobs.length === 0 ? (
                       <p className="bulk-muted-note">
                         {t("bulkImport.reviewEmpty")}

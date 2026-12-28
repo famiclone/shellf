@@ -124,4 +124,26 @@ describe("parseFamiWikiInfobox", () => {
       },
     ]);
   });
+
+  test("prefers JPN FC cartridge over USA NES when region is NTSC-J even with NES-* code", () => {
+    const wikitext = `{{Infobox-new
+| title = ''Dragon Ball: Shenron no Nazo''
+| product-code = NES-DP
+}}
+[[File:Dragon Power - USA NES Cartridge.png]]
+[[File:Dragon Ball Shenron no Nazo - JPN FC Cartridge.png]]
+[[File:Dragon Power - USA NES Box Art.png]]
+[[File:Dragon Ball Shenron no Nazo - JPN FC Box Art.png]]`;
+
+    const parsed = parseFamiWikiInfobox(wikitext, "NES-DP", {
+      region: "NTSC-J",
+      groupSlug: "famicom",
+    });
+    expect(parsed.cartridgeFile).toBe(
+      "File:Dragon Ball Shenron no Nazo - JPN FC Cartridge.png",
+    );
+    expect(parsed.boxArtFile).toBe(
+      "File:Dragon Ball Shenron no Nazo - JPN FC Box Art.png",
+    );
+  });
 });

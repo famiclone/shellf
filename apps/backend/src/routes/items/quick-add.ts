@@ -212,26 +212,37 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
           matchedGroup?.slug === "nes");
 
       try {
+        const wikiOpts = {
+          region: entry.region,
+          groupSlug: matchedGroup?.slug ?? entry.groupSlug,
+        };
         let wikiHit = isUrlEntry
-          ? await lookupFamiWikiByTitle(entry.code)
+          ? await lookupFamiWikiByTitle(entry.code, wikiOpts)
           : isFamiWikiCandidate
-            ? await lookupFamiWikiByCode(entry.code)
+            ? await lookupFamiWikiByCode(entry.code, wikiOpts)
             : null;
+        const wantsFamicom =
+          wikiOpts.groupSlug === "famicom" || wikiOpts.region === "NTSC-J";
+        const preferredUrlCode = isUrlEntry && wikiHit?.codes.length
+          ? (wantsFamicom
+              ? (wikiHit.codes.find((c) => !/^NES-/i.test(c)) ?? null)
+              : wikiHit.codes[0] ?? null)
+          : null;
         const resolvedCode =
-          isUrlEntry && wikiHit?.codes[0] ? wikiHit.codes[0] : entry.code;
+          isUrlEntry && preferredUrlCode ? preferredUrlCode : entry.code;
         const resolvedCodeType =
-          isUrlEntry && wikiHit?.codes[0] ? ("serial" as const) : entry.codeType;
+          isUrlEntry && preferredUrlCode ? ("serial" as const) : entry.codeType;
         let ssHit: ScreenScraperResult | null = null;
         let ssError: string | null = null;
 
-        if (isUrlEntry && wikiHit?.codes[0]) {
+        if (isUrlEntry && preferredUrlCode) {
           const urlDup = existingByCatalog.get(
-            normalizeCatalogId(wikiHit.codes[0])?.toUpperCase() ?? wikiHit.codes[0],
+            normalizeCatalogId(preferredUrlCode)?.toUpperCase() ?? preferredUrlCode,
           );
           if (urlDup) {
             const grp = groupById.get(urlDup.groupId);
             return {
-              code: wikiHit.codes[0],
+              code: preferredUrlCode,
               codeType: "serial",
               status: "duplicate",
               condition: (urlDup.condition as QuickAddLookupResultItem["condition"]) ?? entry.condition,
@@ -282,7 +293,7 @@ quickAddRoutes.post("/quick-lookup", async (c) => {
         }
 
         if (!ssHit && !wikiHit && !isFamiWikiCandidate && entry.codeType === "serial") {
-          wikiHit = await lookupFamiWikiByCode(entry.code);
+          wikiHit = await lookupFamiWikiByCode(entry.code, wikiOpts);
         }
 
         const igdbReady = isIgdbConfigured();

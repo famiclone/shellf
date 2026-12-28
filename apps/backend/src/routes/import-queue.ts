@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { resolveImportJobSchema } from "@shellf/shared";
 import {
   clearCompletedImportJobs,
+  dismissProblemImportJobs,
   getImportQueueStatus,
   resolveImportQueueJob,
 } from "../lib/scrape-queue";
@@ -42,5 +43,10 @@ importQueueRoutes.post("/:jobId/resolve", async (c) => {
 
 importQueueRoutes.post("/clear-completed", async (c) => {
   const result = await clearCompletedImportJobs();
+  return c.json({ ok: true, ...result });
+});
+
+importQueueRoutes.post("/dismiss-problems", async (c) => {
+  const result = await dismissProblemImportJobs();
   return c.json({ ok: true, ...result });
 });

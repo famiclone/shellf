@@ -5,6 +5,7 @@ import {
   GearIcon,
   HouseIcon,
   ListIcon,
+  MagnifyingGlassIcon,
   PlusIcon,
   StackIcon,
   TagIcon,
@@ -13,6 +14,7 @@ import {
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useI18n } from "../lib/i18n";
 import { BulkImportProvider, useBulkImport } from "./BulkImportProvider";
+import { GlobalSearch } from "./GlobalSearch";
 import { SettingsPanel } from "./SettingsPanel";
 import "./Layout.css";
 
@@ -20,11 +22,13 @@ function LayoutShell() {
   const location = useLocation();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const { t } = useI18n();
   const { openDrawer, activeBadgeCount } = useBulkImport();
 
   useEffect(() => {
     setMobileNavOpen(false);
+    setMobileSearchOpen(false);
   }, [location.pathname]);
 
   const nav = [
@@ -43,16 +47,32 @@ function LayoutShell() {
           </span>
           <span className="logo-text">Shellf</span>
         </Link>
-        <button
-          type="button"
-          className="mobile-menu-btn"
-          aria-label="Toggle navigation"
-          aria-expanded={mobileNavOpen}
-          onClick={() => setMobileNavOpen((open) => !open)}
-        >
-          <ListIcon aria-hidden />
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label={t("search.placeholder")}
+            aria-expanded={mobileSearchOpen}
+            onClick={() => setMobileSearchOpen((open) => !open)}
+          >
+            <MagnifyingGlassIcon aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label="Toggle navigation"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            <ListIcon aria-hidden />
+          </button>
+        </div>
       </header>
+      {mobileSearchOpen && (
+        <div className="mobile-search-bar">
+          <GlobalSearch autoFocus onSelect={() => setMobileSearchOpen(false)} />
+        </div>
+      )}
       {mobileNavOpen && (
         <div
           className="sidebar-backdrop"
@@ -75,6 +95,9 @@ function LayoutShell() {
             >
               <XIcon aria-hidden />
             </button>
+          </div>
+          <div className="sidebar-search">
+            <GlobalSearch />
           </div>
           <nav>
             {nav.map((item) => {

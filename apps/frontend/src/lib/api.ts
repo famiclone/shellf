@@ -250,6 +250,10 @@ export const api = {
     request<{ ok: boolean; deleted: number }>("/import-queue/clear-completed", {
       method: "POST",
     }),
+  dismissProblemImportJobs: () =>
+    request<{ ok: boolean; deleted: number }>("/import-queue/dismiss-problems", {
+      method: "POST",
+    }),
   localizeScrapedMedia: () =>
     request<{ checked: number; updated: number }>("/items/localize-media", {
       method: "POST",
