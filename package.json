@@ -7,6 +7,7 @@
     "dev": "bun run setup:emulator && turbo dev",
     "build": "turbo build",
     "lint": "turbo lint",
+    "test": "turbo test",
     "db:generate": "bun run --cwd apps/backend db:generate",
     "db:migrate": "bun run --cwd apps/backend db:migrate",
     "db:seed": "bun run --cwd apps/backend db:seed",

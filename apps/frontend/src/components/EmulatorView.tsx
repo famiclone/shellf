@@ -1,5 +1,8 @@
 import { useEffect, useMemo } from "react";
-import { LuCircleStop, LuPlay } from "react-icons/lu";
+import {
+  PlayIcon,
+  StopCircleIcon,
+} from "@phosphor-icons/react";
 import { useAlerts } from "../lib/alerts";
 import type { Locale } from "../lib/i18n";
 import { useI18n } from "../lib/i18n";
@@ -74,7 +77,7 @@ export function EmulatorView({
         <h3>{t("game.emulator")}</h3>
         {canPlay && (
           <button className="btn-primary with-icon" onClick={onToggle}>
-            {active ? <LuCircleStop aria-hidden /> : <LuPlay aria-hidden />}
+            {active ? <StopCircleIcon weight="fill" aria-hidden /> : <PlayIcon weight="fill" aria-hidden />}
             {active ? t("game.hideEmulator") : t("game.play")}
           </button>
         )}

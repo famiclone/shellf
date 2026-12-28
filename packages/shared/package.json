@@ -8,6 +8,10 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "test": "bun test"
+  },
   "dependencies": {
     "zod": "^3.24.1"
   },

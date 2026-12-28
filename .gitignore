@@ -1,9 +1,14 @@
 node_modules/
 dist/
 .turbo/
+*.tsbuildinfo
 data/
+/apps/data/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+nginx/.htpasswd
 .env
 .env.local
 .DS_Store

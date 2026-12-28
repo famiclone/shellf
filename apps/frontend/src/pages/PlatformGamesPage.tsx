@@ -1,26 +1,45 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { LuPencil, LuPlus, LuSave, LuX } from "react-icons/lu";
+import { createPortal } from "react-dom";
+import {
+  FloppyDiskIcon,
+  FolderSimplePlusIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   getBoxArtAspectRatio,
+  isWishlistKind,
+  kindHasFeature,
   LEGACY_REGION_MAP,
   type GameCondition,
   type Region,
 } from "@shellf/shared";
 import { api, getItemCover, getItemTagList } from "../lib/api";
 import { BoxArtImage } from "../components/BoxArtImage";
+import { useBulkImport } from "../components/BulkImportProvider";
 import { PhotoGrid } from "../components/PhotoGrid";
 import { useI18n, type MessageKey } from "../lib/i18n";
-import { TagFilterChips } from "./ItemsPage";
+import {
+  OwnershipFilterTabs,
+  TagFilterChips,
+  ownershipToQueryBoolean,
+  parseOwnershipParam,
+  type OwnershipFilter,
+} from "./ItemsPage";
 
 export function PlatformGamesPage() {
   const { id } = useParams<{ id: string }>();
   const groupId = Number(id);
   const { t } = useI18n();
+  const { openFilePicker } = useBulkImport();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTag = searchParams.get("tag") ?? "";
+  const ownership = parseOwnershipParam(searchParams.get("isOwned"));
+  const isOwnedParam = ownershipToQueryBoolean(ownership);
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -40,11 +59,15 @@ export function PlatformGamesPage() {
   });
 
   const { data: items, isLoading, error } = useQuery({
-    queryKey: ["items", { groupId, tag: activeTag || undefined }],
+    queryKey: [
+      "items",
+      { groupId, tag: activeTag || undefined, isOwned: isOwnedParam },
+    ],
     queryFn: () =>
       api.getItems({
         groupId,
         ...(activeTag ? { tag: activeTag } : {}),
+        ...(isOwnedParam !== undefined ? { isOwned: isOwnedParam } : {}),
       }),
     enabled: !!groupId,
   });
@@ -103,6 +126,18 @@ export function PlatformGamesPage() {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [allGroupItems, items, activeTag]);
 
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !updateMutation.isPending) {
+        setEditing(false);
+        setFormError("");
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [editing, updateMutation.isPending]);
+
   function startEdit() {
     if (!group) return;
     setName(group.name);
@@ -129,7 +164,9 @@ export function PlatformGamesPage() {
   if (error) return <p className="error">{(error as Error).message}</p>;
 
   const coverAspect = getBoxArtAspectRatio(group?.slug);
-  const kindName = kinds?.find((k) => k.id === group?.kindId)?.name;
+  const groupKind = kinds?.find((k) => k.id === group?.kindId);
+  const kindName = groupKind?.name;
+  const supportsRom = !groupKind || kindHasFeature(groupKind.features, "rom");
 
   return (
     <div>
@@ -142,84 +179,147 @@ export function PlatformGamesPage() {
           </p>
         </div>
         <div className="actions">
-          {!editing && (
-            <button type="button" className="btn-secondary with-icon" onClick={startEdit}>
-              <LuPencil aria-hidden />
-              {t("platformGames.edit")}
+          <button type="button" className="btn-secondary with-icon" onClick={startEdit}>
+            <PencilSimpleIcon aria-hidden />
+            {t("platformGames.edit")}
+          </button>
+          {supportsRom && (
+            <button
+              type="button"
+              className="btn-secondary with-icon"
+              onClick={() => openFilePicker(groupId)}
+            >
+              <FolderSimplePlusIcon aria-hidden />
+              {t("bulkImport.importBtn")}
             </button>
           )}
           <Link to="/items/new" className="btn-primary with-icon">
-            <LuPlus aria-hidden />
+            <PlusIcon weight="bold" aria-hidden />
             {t("platformGames.addGame")}
           </Link>
         </div>
       </header>
 
-      {editing && (
-        <form className="card" style={{ maxWidth: 520, marginBottom: "1.5rem" }} onSubmit={handleSave}>
-          <div className="form-group">
-            <label>{t("platforms.createName")}</label>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t("platforms.createNamePlaceholder")}
-            />
-          </div>
-          <div className="form-group">
-            <label>{t("platforms.createKind")}</label>
-            <select
-              value={kindId}
-              onChange={(e) => setKindId(e.target.value ? Number(e.target.value) : "")}
-              required
-            >
-              <option value="">{t("platforms.createKindRequired")}</option>
-              {kinds?.map((kind) => (
-                <option key={kind.id} value={kind.id}>
-                  {kind.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label>{t("platforms.createEmulatorCore")}</label>
-            <input
-              value={emulatorCore}
-              onChange={(e) => setEmulatorCore(e.target.value)}
-              placeholder="nes"
-            />
-          </div>
-          <div className="actions">
-            <button
-              type="submit"
-              className="btn-primary with-icon"
-              disabled={updateMutation.isPending}
-            >
-              <LuSave aria-hidden />
-              {updateMutation.isPending ? t("common.saving") : t("common.save")}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary with-icon"
-              onClick={() => {
+      {editing &&
+        createPortal(
+          <div
+            className="confirm-overlay"
+            role="presentation"
+            onClick={() => {
+              if (!updateMutation.isPending) {
                 setEditing(false);
                 setFormError("");
-              }}
-              disabled={updateMutation.isPending}
+              }
+            }}
+          >
+            <form
+              className="confirm-dialog card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-group-title"
+              style={{ maxWidth: 480, width: "100%" }}
+              onClick={(event) => event.stopPropagation()}
+              onSubmit={handleSave}
             >
-              <LuX aria-hidden />
-              {t("common.cancel")}
-            </button>
-          </div>
-          {formError && <p className="error">{formError}</p>}
-        </form>
-      )}
+              <div className="section-card-header" style={{ marginBottom: "1rem" }}>
+                <h3 id="edit-group-title" style={{ margin: 0 }}>
+                  {t("platformGames.edit")}
+                </h3>
+                <button
+                  type="button"
+                  className="bulk-icon-btn"
+                  aria-label={t("common.cancel")}
+                  disabled={updateMutation.isPending}
+                  onClick={() => {
+                    setEditing(false);
+                    setFormError("");
+                  }}
+                >
+                  <XIcon aria-hidden />
+                </button>
+              </div>
+              <div className="form-group">
+                <label>{t("platforms.createName")}</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t("platforms.createNamePlaceholder")}
+                  autoFocus
+                />
+              </div>
+              <div className="form-group">
+                <label>{t("platforms.createKind")}</label>
+                <select
+                  value={kindId}
+                  onChange={(e) => setKindId(e.target.value ? Number(e.target.value) : "")}
+                  required
+                >
+                  <option value="">{t("platforms.createKindRequired")}</option>
+                  {kinds?.map((kind) => (
+                    <option key={kind.id} value={kind.id}>
+                      {kind.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>{t("platforms.createEmulatorCore")}</label>
+                <input
+                  value={emulatorCore}
+                  onChange={(e) => setEmulatorCore(e.target.value)}
+                  placeholder="nes"
+                />
+              </div>
+              {formError && <p className="error">{formError}</p>}
+              <div className="confirm-dialog-actions">
+                <button
+                  type="button"
+                  className="btn-secondary with-icon"
+                  onClick={() => {
+                    setEditing(false);
+                    setFormError("");
+                  }}
+                  disabled={updateMutation.isPending}
+                >
+                  <XIcon aria-hidden />
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary with-icon"
+                  disabled={updateMutation.isPending}
+                >
+                  <FloppyDiskIcon aria-hidden />
+                  {updateMutation.isPending ? t("common.saving") : t("common.save")}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+
+      <div className="tag-filter-bar tag-filter-bar--compact">
+        <OwnershipFilterTabs
+          value={ownership}
+          onChange={(next: OwnershipFilter) => {
+            const params: Record<string, string> = {};
+            if (activeTag) params.tag = activeTag;
+            if (next === "owned") params.isOwned = "true";
+            if (next === "digital") params.isOwned = "false";
+            setSearchParams(params);
+          }}
+        />
+      </div>
 
       <TagFilterChips
         activeTag={activeTag}
         tags={chipTags.length ? chipTags : groupTags}
         onSelect={(slug) => {
-          if (!slug) setSearchParams({});
-          else setSearchParams({ tag: slug });
+          const params: Record<string, string> = {};
+          if (slug) params.tag = slug;
+          if (ownership === "owned") params.isOwned = "true";
+          if (ownership === "digital") params.isOwned = "false";
+          setSearchParams(params);
         }}
       />
 
@@ -227,7 +327,7 @@ export function PlatformGamesPage() {
         <div className="empty-state">
           <p>{activeTag ? t("items.emptyTag") : t("platformGames.empty")}</p>
           <Link to="/items/new" className="btn-primary with-icon" style={{ marginTop: "1rem" }}>
-            <LuPlus aria-hidden />
+            <PlusIcon aria-hidden />
             {t("platformGames.addGame")}
           </Link>
         </div>
@@ -261,15 +361,21 @@ export function PlatformGamesPage() {
                       <span>
                         {t(
                           `region.${(LEGACY_REGION_MAP[item.region] ?? item.region) as Region}` as MessageKey,
-                        )}{" "}
-                        ·{" "}
+                        )}
+                        {item.isOwned && item.condition ? " · " : ""}
                       </span>
                     )}
-                    {item.condition &&
+                    {item.isOwned &&
+                      item.condition &&
                       t(`condition.${item.condition as GameCondition}` as MessageKey)}
-                    {item.isPirate && (
+                    {item.isOwned && item.isPirate && (
                       <span className="badge badge-pirate" style={{ marginLeft: "0.35rem" }}>
                         {t("game.pirateBadge")}
+                      </span>
+                    )}
+                    {isWishlistKind(item.kind) && (
+                      <span className="badge badge-wishlist" style={{ marginLeft: "0.35rem" }}>
+                        {t("game.wishlistBadge")}
                       </span>
                     )}
                   </div>

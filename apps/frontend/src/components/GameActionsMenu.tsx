@@ -1,8 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { LuPencil, LuTrash2 } from "react-icons/lu";
+import {
+  ArrowsClockwiseIcon,
+  CaretDownIcon,
+  CloudArrowDownIcon,
+  DotsThreeVerticalIcon,
+  GameControllerIcon,
+  PackageIcon,
+  PencilSimpleIcon,
+  TrashIcon,
+} from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
+import { useAlerts } from "../lib/alerts";
 import { api } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 
@@ -12,6 +22,11 @@ interface GameActionsMenuProps {
   /** @deprecated Use groupId */
   platformId?: number;
   gameTitle: string;
+  romDownloadUrl?: string | null;
+  packDownloadUrl?: string | null;
+  onScrape?: () => void;
+  scraping?: boolean;
+  align?: "start" | "end";
 }
 
 export function GameActionsMenu({
@@ -19,6 +34,11 @@ export function GameActionsMenu({
   groupId,
   platformId,
   gameTitle,
+  romDownloadUrl,
+  packDownloadUrl,
+  onScrape,
+  scraping = false,
+  align = "end",
 }: GameActionsMenuProps) {
   const resolvedGroupId = groupId ?? platformId!;
   const navigate = useNavigate();
@@ -27,6 +47,7 @@ export function GameActionsMenu({
   const [open, setOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { t } = useI18n();
+  const { notify } = useAlerts();
 
   useEffect(() => {
     if (!open) return;
@@ -55,7 +76,11 @@ export function GameActionsMenu({
       queryClient.invalidateQueries({ queryKey: ["items"] });
       queryClient.invalidateQueries({ queryKey: ["groups"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      notify(`Deleted "${gameTitle}".`, "success");
       navigate(`/groups/${resolvedGroupId}`);
+    },
+    onError: (err) => {
+      notify((err as Error).message, "error");
     },
   });
 
@@ -98,7 +123,7 @@ export function GameActionsMenu({
                 disabled={deleteMutation.isPending}
                 onClick={() => deleteMutation.mutate()}
               >
-                <LuTrash2 aria-hidden />
+                <TrashIcon aria-hidden />
                 {deleteMutation.isPending ? t("common.deleting") : t("common.delete")}
               </button>
             </div>
@@ -116,7 +141,11 @@ export function GameActionsMenu({
       <div className="action-menu" ref={menuRef}>
         <button
           type="button"
-          className="btn-secondary action-menu-trigger icon-only"
+          className={
+            open
+              ? "btn-secondary action-menu-trigger action-menu-trigger--compact is-open"
+              : "btn-secondary action-menu-trigger action-menu-trigger--compact"
+          }
           aria-label={t("actions.edit")}
           aria-expanded={open}
           aria-haspopup="menu"
@@ -125,11 +154,20 @@ export function GameActionsMenu({
             setOpen((value) => !value);
           }}
         >
-          <LuPencil aria-hidden />
+          {scraping ? (
+            <ArrowsClockwiseIcon className="is-spinning" aria-hidden />
+          ) : (
+            <DotsThreeVerticalIcon aria-hidden />
+          )}
+          <CaretDownIcon className="action-menu-caret" aria-hidden />
         </button>
         {open && (
           <div
-            className="action-menu-dropdown"
+            className={
+              align === "start"
+                ? "action-menu-dropdown action-menu-dropdown--start"
+                : "action-menu-dropdown action-menu-dropdown--end"
+            }
             role="menu"
             onClick={(event) => event.stopPropagation()}
           >
@@ -142,16 +180,54 @@ export function GameActionsMenu({
                 navigate(`/items/${gameId}/edit`);
               }}
             >
-              <LuPencil aria-hidden />
+              <PencilSimpleIcon aria-hidden />
               {t("actions.editGame")}
             </button>
+            {romDownloadUrl && (
+              <a
+                role="menuitem"
+                className="action-menu-item"
+                href={romDownloadUrl}
+                onClick={() => setOpen(false)}
+              >
+                <GameControllerIcon aria-hidden />
+                {t("common.download")} ROM
+              </a>
+            )}
+            {packDownloadUrl && (
+              <a
+                role="menuitem"
+                className="action-menu-item"
+                href={packDownloadUrl}
+                onClick={() => setOpen(false)}
+              >
+                <PackageIcon aria-hidden />
+                {t("common.download")} Pack
+              </a>
+            )}
+            {onScrape && (
+              <button
+                type="button"
+                role="menuitem"
+                className="action-menu-item"
+                disabled={scraping}
+                onClick={() => {
+                  setOpen(false);
+                  onScrape();
+                }}
+              >
+                <CloudArrowDownIcon aria-hidden />
+                {scraping ? t("game.scraping") : t("game.scrapeNow")}
+              </button>
+            )}
+            <div className="action-menu-divider" role="separator" />
             <button
               type="button"
               role="menuitem"
               className="action-menu-item danger"
               onClick={openDeleteConfirm}
             >
-              <LuTrash2 aria-hidden />
+              <TrashIcon aria-hidden />
               {t("common.delete")}
             </button>
           </div>

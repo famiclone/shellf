@@ -1,4 +1,4 @@
-import { eq, count, sum } from "drizzle-orm";
+import { eq, count, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   createGroupSchema,
@@ -45,16 +45,22 @@ groupRoutes.get("/", async (c) => {
 
 groupRoutes.get("/stats/dashboard", async (c) => {
   const totalItems = await db.select({ count: count() }).from(items);
-  const totalSpent = await db.select({ total: sum(items.purchasePrice) }).from(items);
+  const totalSpent = await db
+    .select({
+      total: sql<number>`sum(CASE WHEN ${kinds.slug} = 'wishlist' OR ${items.isOwned} = 0 THEN 0 ELSE ${items.purchasePrice} END)`,
+    })
+    .from(items)
+    .innerJoin(kinds, eq(items.kindId, kinds.id));
   const byGroup = await db
     .select({
       groupId: groups.id,
       name: groups.name,
       count: count(items.id),
-      spent: sum(items.purchasePrice),
+      spent: sql<number>`sum(CASE WHEN ${kinds.slug} = 'wishlist' OR ${items.isOwned} = 0 THEN 0 ELSE COALESCE(${items.purchasePrice}, 0) END)`,
     })
     .from(groups)
     .leftJoin(items, eq(items.groupId, groups.id))
+    .leftJoin(kinds, eq(items.kindId, kinds.id))
     .groupBy(groups.id);
 
   const pricedRows = await db
@@ -70,7 +76,8 @@ groupRoutes.get("/stats/dashboard", async (c) => {
     })
     .from(items)
     .innerJoin(groups, eq(items.groupId, groups.id))
-    .leftJoin(scrapedMetadata, eq(scrapedMetadata.itemId, items.id));
+    .leftJoin(scrapedMetadata, eq(scrapedMetadata.itemId, items.id))
+    .where(eq(items.isOwned, true));
 
   let totalMarketValue = 0;
   let marketPricedItems = 0;

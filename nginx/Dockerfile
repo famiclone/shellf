@@ -20,7 +20,8 @@ RUN bash /setup-emulator.sh
 
 FROM nginx:alpine
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
-COPY nginx/.htpasswd /etc/nginx/.htpasswd
+COPY nginx/10-htpasswd.sh /docker-entrypoint.d/10-htpasswd.sh
+RUN chmod +x /docker-entrypoint.d/10-htpasswd.sh
 COPY --from=frontend-builder /app/apps/frontend/dist /var/www/frontend
 COPY --from=emulator /emulator /var/www/frontend/emulator
 # Ensure Shellf player shell is present even if CDN stage is cached oddly

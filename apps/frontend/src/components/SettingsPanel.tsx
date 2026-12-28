@@ -2,13 +2,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  LuGamepad2,
-  LuMoon,
-  LuScanSearch,
-  LuSettings2,
-  LuSun,
-  LuX,
-} from "react-icons/lu";
+  FolderOpenIcon,
+  GameControllerIcon,
+  MagnifyingGlassIcon,
+  MoonIcon,
+  SlidersHorizontalIcon,
+  SunIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import type { RomLibraryScanResult } from "@shellf/shared";
 import { api } from "../lib/api";
 import { useI18n, type Locale, type MessageKey } from "../lib/i18n";
 import { useTheme, type Theme } from "../lib/theme";
@@ -18,16 +20,17 @@ interface SettingsPanelProps {
   onClose: () => void;
 }
 
-type SettingsSection = "general" | "scraper" | "emulator";
+type SettingsSection = "general" | "scraper" | "library" | "emulator";
 
 const SECTIONS: Array<{
   id: SettingsSection;
   labelKey: MessageKey;
-  icon: typeof LuSettings2;
+  icon: typeof SlidersHorizontalIcon;
 }> = [
-  { id: "general", labelKey: "settings.section.general", icon: LuSettings2 },
-  { id: "scraper", labelKey: "settings.section.scraper", icon: LuScanSearch },
-  { id: "emulator", labelKey: "settings.section.emulator", icon: LuGamepad2 },
+  { id: "general", labelKey: "settings.section.general", icon: SlidersHorizontalIcon },
+  { id: "scraper", labelKey: "settings.section.scraper", icon: MagnifyingGlassIcon },
+  { id: "library", labelKey: "settings.section.library", icon: FolderOpenIcon },
+  { id: "emulator", labelKey: "settings.section.emulator", icon: GameControllerIcon },
 ];
 
 export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
@@ -40,9 +43,19 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const [devId, setDevId] = useState("");
   const [devPassword, setDevPassword] = useState("");
   const [passwordConfigured, setPasswordConfigured] = useState(false);
+  const [ssId, setSsId] = useState("");
+  const [ssPassword, setSsPassword] = useState("");
+  const [userConfigured, setUserConfigured] = useState(false);
   const [emulatorJson, setEmulatorJson] = useState("{}");
   const [emulatorError, setEmulatorError] = useState<string | null>(null);
   const [scraperError, setScraperError] = useState<string | null>(null);
+  const [libraryPath, setLibraryPath] = useState("");
+  const [libraryEnabled, setLibraryEnabled] = useState(true);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [scanResult, setScanResult] = useState<RomLibraryScanResult | null>(null);
+  const [cacheResult, setCacheResult] = useState<{ checked: number; updated: number } | null>(null);
+  const [enqueueResult, setEnqueueResult] = useState<{ queued: number; skipped: number } | null>(null);
+  const [cancelResult, setCancelResult] = useState<{ cancelled: number } | null>(null);
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ["settings"],
@@ -60,9 +73,69 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
       setDevId(data.screenscraper.devId);
       setPasswordConfigured(data.screenscraper.configured);
       setDevPassword("");
+      setSsId(data.screenscraper.ssId);
+      setUserConfigured(data.screenscraper.userConfigured);
+      setSsPassword("");
       setEmulatorJson(JSON.stringify(data.emulator ?? {}, null, 2));
+      setLibraryPath(data.romLibrary.path ?? "");
+      setLibraryEnabled(data.romLibrary.enabled !== false);
       setEmulatorError(null);
       setScraperError(null);
+      setLibraryError(null);
+    },
+  });
+
+  const scanMutation = useMutation({
+    mutationFn: api.scanRomLibrary,
+    onSuccess: (result) => {
+      setScanResult(result);
+      setLibraryError(null);
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: (err) => {
+      setLibraryError(err instanceof Error ? err.message : t("common.requestError"));
+    },
+  });
+
+  const localizeMediaMutation = useMutation({
+    mutationFn: api.localizeScrapedMedia,
+    onSuccess: (result) => {
+      setCacheResult(result);
+      setScraperError(null);
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+      queryClient.invalidateQueries({ queryKey: ["item"] });
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+    },
+    onError: (err) => {
+      setScraperError(err instanceof Error ? err.message : t("common.requestError"));
+    },
+  });
+
+  const enqueueMetadataMutation = useMutation({
+    mutationFn: api.enqueueMissingMetadata,
+    onSuccess: (result) => {
+      setEnqueueResult(result);
+      setCancelResult(null);
+      setScraperError(null);
+      queryClient.invalidateQueries({ queryKey: ["importQueue"] });
+    },
+    onError: (err) => {
+      setScraperError(err instanceof Error ? err.message : t("common.requestError"));
+    },
+  });
+
+  const cancelScrapeQueueMutation = useMutation({
+    mutationFn: api.cancelScrapeQueue,
+    onSuccess: (result) => {
+      setCancelResult(result);
+      setEnqueueResult(null);
+      setScraperError(null);
+      queryClient.invalidateQueries({ queryKey: ["importQueue"] });
+    },
+    onError: (err) => {
+      setScraperError(err instanceof Error ? err.message : t("common.requestError"));
     },
   });
 
@@ -72,7 +145,12 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
     setDevId(settings.screenscraper.devId);
     setPasswordConfigured(settings.screenscraper.configured);
     setDevPassword("");
+    setSsId(settings.screenscraper.ssId);
+    setUserConfigured(settings.screenscraper.userConfigured);
+    setSsPassword("");
     setEmulatorJson(JSON.stringify(settings.emulator ?? {}, null, 2));
+    setLibraryPath(settings.romLibrary.path ?? "");
+    setLibraryEnabled(settings.romLibrary.enabled !== false);
   }, [settings]);
 
   useEffect(() => {
@@ -103,11 +181,31 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
           softname: softname.trim() || "shellf",
           devId: devId.trim(),
           ...(devPassword ? { devPassword } : {}),
+          ssId: ssId.trim(),
+          ...(ssPassword ? { ssPassword } : {}),
         },
       },
       {
         onError: (err) => {
           setScraperError(err instanceof Error ? err.message : t("common.requestError"));
+        },
+      },
+    );
+  }
+
+  function saveLibrary(event: FormEvent) {
+    event.preventDefault();
+    setLibraryError(null);
+    saveMutation.mutate(
+      {
+        romLibrary: {
+          path: libraryPath.trim(),
+          enabled: libraryEnabled,
+        },
+      },
+      {
+        onError: (err) => {
+          setLibraryError(err instanceof Error ? err.message : t("common.requestError"));
         },
       },
     );
@@ -156,7 +254,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             aria-label={t("common.close")}
             onClick={onClose}
           >
-            <LuX aria-hidden />
+            <XIcon aria-hidden />
           </button>
         </header>
 
@@ -223,7 +321,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                         disabled={saveMutation.isPending}
                         onClick={() => saveGeneral({ theme: value })}
                       >
-                        {value === "dark" ? <LuMoon aria-hidden /> : <LuSun aria-hidden />}
+                        {value === "dark" ? <MoonIcon weight="fill" aria-hidden /> : <SunIcon aria-hidden />}
                         {value === "dark"
                           ? t("settings.themeDark")
                           : t("settings.themeLight")}
@@ -271,14 +369,167 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                       autoComplete="new-password"
                     />
                   </label>
+                  <label className="settings-field">
+                    <span>{t("settings.scraperUserId")}</span>
+                    <input
+                      type="text"
+                      value={ssId}
+                      onChange={(e) => setSsId(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="settings-field">
+                    <span>{t("settings.scraperUserPassword")}</span>
+                    <input
+                      type="password"
+                      value={ssPassword}
+                      onChange={(e) => setSsPassword(e.target.value)}
+                      placeholder={
+                        userConfigured
+                          ? t("settings.scraperPasswordConfigured")
+                          : undefined
+                      }
+                      autoComplete="new-password"
+                    />
+                  </label>
                   {scraperError && <p className="error">{scraperError}</p>}
-                  <button
-                    type="submit"
-                    className="btn-primary"
-                    disabled={saveMutation.isPending}
-                  >
-                    {saveMutation.isPending ? t("common.saving") : t("common.save")}
-                  </button>
+                  {cacheResult && (
+                    <p className="settings-hint">
+                      {t("settings.scraperCacheResult", {
+                        updated: cacheResult.updated,
+                        checked: cacheResult.checked,
+                      })}
+                    </p>
+                  )}
+                  {enqueueResult && (
+                    <p className="settings-hint">
+                      {t("settings.scraperEnqueueResult", {
+                        queued: enqueueResult.queued,
+                        skipped: enqueueResult.skipped,
+                      })}
+                    </p>
+                  )}
+                  {cancelResult && (
+                    <p className="settings-hint">
+                      {t("settings.scraperCancelResult", {
+                        cancelled: cancelResult.cancelled,
+                      })}
+                    </p>
+                  )}
+                  <div className="actions" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={saveMutation.isPending}
+                    >
+                      {saveMutation.isPending ? t("common.saving") : t("common.save")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={
+                        enqueueMetadataMutation.isPending || saveMutation.isPending
+                      }
+                      onClick={() => enqueueMetadataMutation.mutate()}
+                    >
+                      {enqueueMetadataMutation.isPending
+                        ? t("settings.scraperEnqueuingMetadata")
+                        : t("settings.scraperEnqueueMetadata")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={
+                        cancelScrapeQueueMutation.isPending || saveMutation.isPending
+                      }
+                      onClick={() => cancelScrapeQueueMutation.mutate()}
+                    >
+                      {cancelScrapeQueueMutation.isPending
+                        ? t("settings.scraperCancellingQueue")
+                        : t("settings.scraperCancelQueue")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={localizeMediaMutation.isPending || saveMutation.isPending}
+                      onClick={() => localizeMediaMutation.mutate()}
+                    >
+                      {localizeMediaMutation.isPending
+                        ? t("settings.scraperCachingMedia")
+                        : t("settings.scraperCacheMedia")}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            )}
+
+            {section === "library" && (
+              <section className="settings-section settings-section-wide">
+                <h3>{t("settings.section.library")}</h3>
+                <p className="settings-hint">{t("settings.libraryHint")}</p>
+                <form className="settings-form" onSubmit={saveLibrary}>
+                  <label className="settings-field">
+                    <span>{t("settings.libraryPath")}</span>
+                    <input
+                      type="text"
+                      value={libraryPath}
+                      onChange={(e) => setLibraryPath(e.target.value)}
+                      placeholder={t("settings.libraryPathPlaceholder")}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  </label>
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={libraryEnabled}
+                      onChange={(e) => setLibraryEnabled(e.target.checked)}
+                    />
+                    {t("settings.libraryEnabled")}
+                  </label>
+                  {settings?.romLibrary.effectivePath && (
+                    <p className="settings-hint">
+                      {t("settings.libraryEffective")}:{" "}
+                      <code>{settings.romLibrary.effectivePath}</code>
+                    </p>
+                  )}
+                  {libraryError && <p className="error">{libraryError}</p>}
+                  {scanResult && (
+                    <p className="settings-hint">
+                      {t("settings.libraryScanResult", {
+                        created: scanResult.created,
+                        skipped: scanResult.skipped,
+                      })}
+                      {scanResult.errors.length > 0
+                        ? ` — ${scanResult.errors.slice(0, 3).join("; ")}`
+                        : ""}
+                    </p>
+                  )}
+                  <div className="actions" style={{ gap: "0.5rem" }}>
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={saveMutation.isPending}
+                    >
+                      {saveMutation.isPending ? t("common.saving") : t("common.save")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={scanMutation.isPending || saveMutation.isPending}
+                      onClick={() => {
+                        if (!libraryPath.trim() && !settings?.romLibrary.effectivePath) {
+                          setLibraryError(t("settings.libraryScanNoPath"));
+                          return;
+                        }
+                        scanMutation.mutate();
+                      }}
+                    >
+                      {scanMutation.isPending
+                        ? t("settings.libraryScanning")
+                        : t("settings.libraryScan")}
+                    </button>
+                  </div>
                 </form>
               </section>
             )}

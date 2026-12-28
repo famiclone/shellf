@@ -8,13 +8,20 @@ services:
     container_name: shellf-backend
     volumes:
       - ./data:/data
+      # Optional external ROM library (set HOST_ROMS_DIR in .env and ROMS_DIR=/roms):
+      # - ${HOST_ROMS_DIR}:/roms
     environment:
       - DATA_DIR=/data
       - DATABASE_URL=file:/data/shellf.db
       - PORT=3100
+      - ROMS_DIR=${ROMS_DIR:-}
       - SCREENSCRAPER_DEV_ID=${SCREENSCRAPER_DEV_ID:-}
       - SCREENSCRAPER_DEV_PASSWORD=${SCREENSCRAPER_DEV_PASSWORD:-}
       - SCREENSCRAPER_SOFTNAME=${SCREENSCRAPER_SOFTNAME:-shellf}
+      - SCREENSCRAPER_USER=${SCREENSCRAPER_USER:-}
+      - SCREENSCRAPER_PASSWORD=${SCREENSCRAPER_PASSWORD:-}
+      - IGDB_CLIENT_ID=${IGDB_CLIENT_ID:-}
+      - IGDB_CLIENT_SECRET=${IGDB_CLIENT_SECRET:-}
     expose:
       - "3100"
     restart: unless-stopped
@@ -26,6 +33,10 @@ services:
     container_name: shellf-nginx
     ports:
       - "8180:8080"
+    volumes:
+      # Create nginx/.htpasswd before starting: `htpasswd -c nginx/.htpasswd admin`
+      # (see nginx/.htpasswd.example). Alternatively pass NGINX_HTPASSWD env var.
+      - ./nginx/.htpasswd:/etc/nginx/.htpasswd:ro
     # EmulatorJS is baked into the image at build time.
     # Optional override: mount a host dir over /var/www/frontend/emulator
     depends_on:
