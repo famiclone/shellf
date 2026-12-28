@@ -55,6 +55,7 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
   const [scanResult, setScanResult] = useState<RomLibraryScanResult | null>(null);
   const [cacheResult, setCacheResult] = useState<{ checked: number; updated: number } | null>(null);
   const [enqueueResult, setEnqueueResult] = useState<{ queued: number; skipped: number } | null>(null);
+  const [cancelResult, setCancelResult] = useState<{ cancelled: number } | null>(null);
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ["settings"],
@@ -116,6 +117,20 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
     mutationFn: api.enqueueMissingMetadata,
     onSuccess: (result) => {
       setEnqueueResult(result);
+      setCancelResult(null);
+      setScraperError(null);
+      queryClient.invalidateQueries({ queryKey: ["importQueue"] });
+    },
+    onError: (err) => {
+      setScraperError(err instanceof Error ? err.message : t("common.requestError"));
+    },
+  });
+
+  const cancelScrapeQueueMutation = useMutation({
+    mutationFn: api.cancelScrapeQueue,
+    onSuccess: (result) => {
+      setCancelResult(result);
+      setEnqueueResult(null);
       setScraperError(null);
       queryClient.invalidateQueries({ queryKey: ["importQueue"] });
     },
@@ -394,6 +409,13 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                       })}
                     </p>
                   )}
+                  {cancelResult && (
+                    <p className="settings-hint">
+                      {t("settings.scraperCancelResult", {
+                        cancelled: cancelResult.cancelled,
+                      })}
+                    </p>
+                  )}
                   <div className="actions" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
                     <button
                       type="submit"
@@ -413,6 +435,18 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
                       {enqueueMetadataMutation.isPending
                         ? t("settings.scraperEnqueuingMetadata")
                         : t("settings.scraperEnqueueMetadata")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={
+                        cancelScrapeQueueMutation.isPending || saveMutation.isPending
+                      }
+                      onClick={() => cancelScrapeQueueMutation.mutate()}
+                    >
+                      {cancelScrapeQueueMutation.isPending
+                        ? t("settings.scraperCancellingQueue")
+                        : t("settings.scraperCancelQueue")}
                     </button>
                     <button
                       type="button"

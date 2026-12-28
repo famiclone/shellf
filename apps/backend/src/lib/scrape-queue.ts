@@ -27,6 +27,10 @@ import {
   ScreenScraperError,
   type ScreenScraperResult,
 } from "./screenscraper";
+import {
+  enrichMetadataWithFallbacks,
+  type MergedMetadataResult,
+} from "./metadata-enricher";
 import { localizeScrapedMedia } from "./scraped-media-cache";
 import {
   clearPatchedCache,
@@ -239,37 +243,48 @@ async function findPostScrapeDuplicate(
 
 async function applyScrapedResultToItem(
   item: ItemWithRelations,
-  result: ScreenScraperResult,
+  result: ScreenScraperResult | MergedMetadataResult,
 ): Promise<void> {
   const now = new Date().toISOString();
-  const wantsCartArt =
-    item.condition === "cart_only" || item.condition === "loose";
-  const nextCoverUrl = wantsCartArt
-    ? (result.media?.support2dUrl ?? result.coverUrl)
-    : (result.coverUrl ?? result.media?.support2dUrl ?? null);
-  const localized = await localizeScrapedMedia(item.id, {
-    coverUrl: nextCoverUrl,
-    media: result.media,
-  });
-  const metadataValues = {
-    source: "screenscraper" as const,
-    externalId: result.externalId,
-    title: result.title,
-    description: result.description,
-    coverUrl: localized.coverUrl,
-    developer: result.developer,
-    publisher: result.publisher,
-    releaseDate: result.releaseDate,
-    players: result.players,
-    rating: result.rating,
-    media: localized.media ?? result.media,
-    rawPayload: result.rawPayload,
-    syncedAt: now,
-  };
-
   const existingMeta = await db.query.scrapedMetadata.findFirst({
     where: eq(scrapedMetadata.itemId, item.id),
   });
+  const wantsCartArt =
+    item.condition === "cart_only" || item.condition === "loose";
+  const mergedMedia = {
+    box2dUrl: result.media?.box2dUrl ?? existingMeta?.media?.box2dUrl ?? null,
+    support2dUrl:
+      result.media?.support2dUrl ?? existingMeta?.media?.support2dUrl ?? null,
+    marqueeUrl: result.media?.marqueeUrl ?? existingMeta?.media?.marqueeUrl ?? null,
+    screenshotUrl:
+      result.media?.screenshotUrl ?? existingMeta?.media?.screenshotUrl ?? null,
+    titleScreenUrl:
+      result.media?.titleScreenUrl ?? existingMeta?.media?.titleScreenUrl ?? null,
+  };
+  const nextCoverUrl = wantsCartArt
+    ? (mergedMedia.support2dUrl ?? existingMeta?.coverUrl ?? result.coverUrl ?? null)
+    : (result.coverUrl ?? mergedMedia.box2dUrl ?? existingMeta?.coverUrl ?? mergedMedia.support2dUrl ?? null);
+  const localized = await localizeScrapedMedia(item.id, {
+    coverUrl: nextCoverUrl,
+    media: mergedMedia,
+  });
+  const source: "screenscraper" | "igdb" | "famiwiki" =
+    "source" in result ? result.source : "screenscraper";
+  const metadataValues = {
+    source,
+    externalId: result.externalId ?? existingMeta?.externalId ?? null,
+    title: result.title ?? existingMeta?.title ?? null,
+    description: result.description ?? existingMeta?.description ?? null,
+    coverUrl: localized.coverUrl ?? existingMeta?.coverUrl ?? null,
+    developer: result.developer ?? existingMeta?.developer ?? null,
+    publisher: result.publisher ?? existingMeta?.publisher ?? null,
+    releaseDate: result.releaseDate ?? existingMeta?.releaseDate ?? null,
+    players: result.players ?? existingMeta?.players ?? null,
+    rating: result.rating ?? existingMeta?.rating ?? null,
+    media: localized.media ?? mergedMedia,
+    rawPayload: result.rawPayload,
+    syncedAt: now,
+  };
 
   if (existingMeta) {
     await db
@@ -284,11 +299,13 @@ async function applyScrapedResultToItem(
 
   const nextTitle = result.title?.trim() || item.title;
   const nextRegion = item.region ?? result.detectedRegion ?? null;
+  const nextAltTitle = item.altTitle ?? result.altTitle ?? null;
 
   await db
     .update(items)
     .set({
       title: nextTitle,
+      altTitle: nextAltTitle,
       canonicalTitle: canonicalizeGameTitle(nextTitle),
       region: nextRegion,
       updatedAt: now,
@@ -299,10 +316,8 @@ async function applyScrapedResultToItem(
     await attachTagNames(item.id, result.genres);
   }
 
-  if (result.coverUrl) {
-    const downloader =
-      queueOptions.downloadCoverImpl ?? defaultDownloadAndCacheCover;
-    await downloader(item.id, result.coverUrl);
+  if (queueOptions.downloadCoverImpl && nextCoverUrl && !wantsCartArt) {
+    await queueOptions.downloadCoverImpl(item.id, nextCoverUrl);
   }
 }
 
@@ -373,8 +388,21 @@ export async function drainScrapeQueue(): Promise<void> {
         }
 
         try {
-          const scraper = queueOptions.scrapeImpl ?? defaultScrapeItem;
-          const result = await scraper(item, job.searchQuery);
+          let result: ScreenScraperResult | MergedMetadataResult | null = null;
+          if (queueOptions.scrapeImpl) {
+            result = await queueOptions.scrapeImpl(item, job.searchQuery);
+          } else {
+            let ssResult: ScreenScraperResult | null = null;
+            try {
+              ssResult = await defaultScrapeItem(item, job.searchQuery);
+            } catch (ssErr) {
+              console.warn(
+                `[scrape-queue] ScreenScraper failed for item #${item.id}, trying fallbacks:`,
+                ssErr instanceof Error ? ssErr.message : ssErr,
+              );
+            }
+            result = await enrichMetadataWithFallbacks(item, ssResult);
+          }
 
           if (!result) {
             await db

@@ -258,6 +258,10 @@ export const api = {
     request<{ queued: number; skipped: number }>("/items/enqueue-missing-metadata", {
       method: "POST",
     }),
+  cancelScrapeQueue: () =>
+    request<{ cancelled: number }>("/items/cancel-scrape-queue", {
+      method: "POST",
+    }),
   quickLookupCodes: (data: { raw: string; defaultCondition: GameCondition }) =>
     request<{ items: QuickAddLookupResultItem[] }>("/items/quick-lookup", {
       method: "POST",
@@ -325,23 +329,29 @@ export const api = {
 };
 
 export function getItemCover(item: Item | Game): string | null {
-  const scrapedBox = item.mediaAssets?.find(
-    (m) => m.type === "box" && m.source === "scraped",
-  );
-  if (scrapedBox) return api.getMediaUrl(item.id, scrapedBox.id);
-
   const media = item.scrapedMetadata?.media;
   const wantsCartArt =
     item.condition === "cart_only" || item.condition === "loose";
   const conditionCover = wantsCartArt ? media?.support2dUrl : media?.box2dUrl;
   if (conditionCover) return conditionCover;
 
+  if (!wantsCartArt) {
+    const scrapedBox = item.mediaAssets?.find(
+      (m) => m.type === "box" && m.source === "scraped",
+    );
+    if (scrapedBox) return api.getMediaUrl(item.id, scrapedBox.id);
+  }
+
   if (!item.isOwned && item.scrapedMetadata?.coverUrl) {
     return item.scrapedMetadata.coverUrl;
   }
-  const box = item.mediaAssets?.find((m) => m.type === "box");
+  const box = item.mediaAssets?.find((m) => m.type === "box" && m.source !== "scraped");
   if (box) return api.getMediaUrl(item.id, box.id);
   if (item.scrapedMetadata?.coverUrl) return item.scrapedMetadata.coverUrl;
+  const fallbackScrapedBox = item.mediaAssets?.find(
+    (m) => m.type === "box" && m.source === "scraped",
+  );
+  if (fallbackScrapedBox) return api.getMediaUrl(item.id, fallbackScrapedBox.id);
   return null;
 }
 

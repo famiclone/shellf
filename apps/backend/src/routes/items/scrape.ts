@@ -9,7 +9,7 @@ import {
 } from "@shellf/shared";
 import { db } from "../../db";
 import { groups, items, kinds, scrapedMetadata, scrapeQueue } from "../../db/schema";
-import { isIgdbConfigured, lookupIgdbByTitle } from "../../lib/igdb";
+import { enrichMetadataWithFallbacks } from "../../lib/metadata-enricher";
 import { enqueueScrapeJob } from "../../lib/scrape-queue";
 import {
   isRemoteHttpUrl,
@@ -37,27 +37,37 @@ export async function saveScreenScraperResult(
   const itemId = item.id;
   const wantsCartArt =
     item.condition === "cart_only" || item.condition === "loose";
+  const mergedMedia = {
+    box2dUrl: result.media?.box2dUrl ?? existing?.media?.box2dUrl ?? null,
+    support2dUrl:
+      result.media?.support2dUrl ?? existing?.media?.support2dUrl ?? null,
+    marqueeUrl: result.media?.marqueeUrl ?? existing?.media?.marqueeUrl ?? null,
+    screenshotUrl:
+      result.media?.screenshotUrl ?? existing?.media?.screenshotUrl ?? null,
+    titleScreenUrl:
+      result.media?.titleScreenUrl ?? existing?.media?.titleScreenUrl ?? null,
+  };
   const nextCoverUrl = wantsCartArt
-    ? (result.media?.support2dUrl ?? existing?.coverUrl ?? result.coverUrl)
-    : (result.coverUrl ?? existing?.coverUrl ?? result.media?.support2dUrl ?? null);
+    ? (mergedMedia.support2dUrl ?? existing?.coverUrl ?? result.coverUrl ?? null)
+    : (result.coverUrl ?? mergedMedia.box2dUrl ?? existing?.coverUrl ?? mergedMedia.support2dUrl ?? null);
 
   const localized = await localizeScrapedMedia(itemId, {
     coverUrl: nextCoverUrl,
-    media: result.media,
+    media: mergedMedia,
   });
 
   const values = {
     source: "screenscraper" as const,
-    externalId: result.externalId,
-    title: result.title,
-    description: result.description,
-    coverUrl: localized.coverUrl,
-    developer: result.developer,
-    publisher: result.publisher,
-    releaseDate: result.releaseDate,
-    players: result.players,
-    rating: result.rating,
-    media: localized.media ?? result.media,
+    externalId: result.externalId ?? existing?.externalId ?? null,
+    title: result.title ?? existing?.title ?? null,
+    description: result.description ?? existing?.description ?? null,
+    coverUrl: localized.coverUrl ?? existing?.coverUrl ?? null,
+    developer: result.developer ?? existing?.developer ?? null,
+    publisher: result.publisher ?? existing?.publisher ?? null,
+    releaseDate: result.releaseDate ?? existing?.releaseDate ?? null,
+    players: result.players ?? existing?.players ?? null,
+    rating: result.rating ?? existing?.rating ?? null,
+    media: localized.media ?? mergedMedia,
     rawPayload: result.rawPayload,
     syncedAt: new Date().toISOString(),
   };
@@ -226,6 +236,9 @@ scrapeRoutes.post("/enqueue-missing-metadata", async (c) => {
     .select({
       id: items.id,
       kindId: items.kindId,
+      condition: items.condition,
+      altTitle: items.altTitle,
+      region: items.region,
     })
     .from(items);
   const allKinds = await db.select().from(kinds);
@@ -241,6 +254,10 @@ scrapeRoutes.post("/enqueue-missing-metadata", async (c) => {
       source: scrapedMetadata.source,
       externalId: scrapedMetadata.externalId,
       description: scrapedMetadata.description,
+      coverUrl: scrapedMetadata.coverUrl,
+      developer: scrapedMetadata.developer,
+      publisher: scrapedMetadata.publisher,
+      releaseDate: scrapedMetadata.releaseDate,
       media: scrapedMetadata.media,
     })
     .from(scrapedMetadata);
@@ -261,11 +278,19 @@ scrapeRoutes.post("/enqueue-missing-metadata", async (c) => {
       continue;
     }
     const meta = metaByItem.get(row.id);
+    const wantsCart =
+      row.condition === "cart_only" || row.condition === "loose";
+    const hasRightArt = wantsCart
+      ? Boolean(meta?.media?.support2dUrl || meta?.coverUrl)
+      : Boolean(meta?.media?.box2dUrl || meta?.coverUrl);
     const hasCompleteMeta =
       meta &&
-      (meta.source === "screenscraper" || meta.source === "igdb") &&
-      Boolean(meta.externalId) &&
-      Boolean(meta.media?.box2dUrl || meta.media?.support2dUrl);
+      hasRightArt &&
+      Boolean(meta.description) &&
+      Boolean(meta.developer) &&
+      Boolean(meta.publisher) &&
+      Boolean(meta.releaseDate) &&
+      (row.region !== "NTSC-J" || Boolean(row.altTitle));
     if (hasCompleteMeta) {
       skipped++;
       continue;
@@ -276,6 +301,14 @@ scrapeRoutes.post("/enqueue-missing-metadata", async (c) => {
   }
 
   return c.json({ queued, skipped });
+});
+
+scrapeRoutes.post("/cancel-scrape-queue", async (c) => {
+  const deleted = await db
+    .delete(scrapeQueue)
+    .where(eq(scrapeQueue.status, "pending"))
+    .returning({ id: scrapeQueue.id });
+  return c.json({ cancelled: deleted.length });
 });
 
 scrapeRoutes.post("/scrape-preview", async (c) => {
@@ -406,97 +439,60 @@ scrapeRoutes.post("/:id/scrape", async (c) => {
     console.warn("[scrape] ScreenScraper failed:", err instanceof Error ? err.message : err);
   }
 
-  const igdbReady = isIgdbConfigured();
-  const needsIgdb =
-    igdbReady &&
-    (!ssResult || !ssResult.description || !ssResult.altTitle);
-  const igdbHit = needsIgdb
-    ? await lookupIgdbByTitle({
-        title: ssResult?.title ?? item.title,
-        groupSlug: item.group?.slug,
-      }).catch((err) => {
-        console.warn("[scrape] IGDB failed:", err instanceof Error ? err.message : err);
-        return null;
-      })
-    : null;
-
-  if (!ssResult && !igdbHit) {
+  const merged = await enrichMetadataWithFallbacks(item, ssResult);
+  if (!merged) {
     if (ssError) {
       const msg = ssError instanceof Error ? ssError.message : "Помилка ScreenScraper";
       return c.json({ error: msg }, 502);
     }
-    return c.json({ error: "Айтем не знайдено в ScreenScraper або IGDB" }, 404);
+    return c.json({ error: "Айтем не знайдено в ScreenScraper, IGDB або FamiWiki" }, 404);
   }
 
   try {
-    if (ssResult) {
-      const merged: ScreenScraperResult = igdbHit
-        ? {
-            ...ssResult,
-            altTitle: ssResult.altTitle ?? igdbHit.altTitle,
-            description: ssResult.description ?? igdbHit.description,
-            developer: ssResult.developer ?? igdbHit.developer,
-            publisher: ssResult.publisher ?? igdbHit.publisher,
-            releaseDate: ssResult.releaseDate ?? igdbHit.releaseDate,
-            rating: ssResult.rating ?? igdbHit.rating,
-            coverUrl: ssResult.coverUrl ?? igdbHit.coverUrl,
-            genres: ssResult.genres.length ? ssResult.genres : igdbHit.genres,
-            media: {
-              ...ssResult.media,
-              screenshotUrl:
-                ssResult.media.screenshotUrl ?? igdbHit.screenshots[0] ?? null,
-            },
-          }
-        : ssResult;
-      await saveScreenScraperResult(item, merged, item.scrapedMetadata);
-    } else if (igdbHit) {
-      const existing = item.scrapedMetadata;
-      const wantsCartArt =
-        item.condition === "cart_only" || item.condition === "loose";
-      const nextCoverUrl = wantsCartArt
-        ? (existing?.coverUrl ?? igdbHit.coverUrl)
-        : (igdbHit.coverUrl ?? existing?.coverUrl ?? null);
-      const nextMedia = {
-        box2dUrl: igdbHit.coverUrl,
-        support2dUrl: existing?.media?.support2dUrl ?? null,
-        marqueeUrl: existing?.media?.marqueeUrl ?? null,
-        screenshotUrl: igdbHit.screenshots[0] ?? existing?.media?.screenshotUrl ?? null,
-        titleScreenUrl: existing?.media?.titleScreenUrl ?? null,
-      };
-      const localized = await localizeScrapedMedia(id, {
-        coverUrl: nextCoverUrl,
-        media: nextMedia,
-      });
-      const values = {
-        source: "igdb" as const,
-        externalId: igdbHit.externalId,
-        title: igdbHit.title,
-        description: igdbHit.description,
-        coverUrl: localized.coverUrl,
-        developer: igdbHit.developer,
-        publisher: igdbHit.publisher,
-        releaseDate: igdbHit.releaseDate,
-        rating: igdbHit.rating,
-        media: localized.media ?? nextMedia,
-        syncedAt: new Date().toISOString(),
-      };
-      if (existing) {
-        await db
-          .update(scrapedMetadata)
-          .set(values)
-          .where(eq(scrapedMetadata.itemId, id));
-      } else {
-        await db.insert(scrapedMetadata).values({ itemId: id, ...values });
-      }
-      if (!item.altTitle && igdbHit.altTitle) {
-        await db
-          .update(items)
-          .set({ altTitle: igdbHit.altTitle, updatedAt: new Date().toISOString() })
-          .where(eq(items.id, id));
-      }
-      if (igdbHit.genres.length > 0) {
-        await attachTagNames(id, igdbHit.genres);
-      }
+    const existing = item.scrapedMetadata;
+    const localized = await localizeScrapedMedia(id, {
+      coverUrl: merged.coverUrl,
+      media: merged.media,
+    });
+    const values = {
+      source: merged.source,
+      externalId: merged.externalId,
+      title: merged.title,
+      description: merged.description,
+      coverUrl: localized.coverUrl ?? existing?.coverUrl ?? null,
+      developer: merged.developer,
+      publisher: merged.publisher,
+      releaseDate: merged.releaseDate,
+      players: merged.players,
+      rating: merged.rating,
+      media: localized.media ?? merged.media,
+      rawPayload: merged.rawPayload,
+      syncedAt: new Date().toISOString(),
+    };
+    if (existing) {
+      await db
+        .update(scrapedMetadata)
+        .set(values)
+        .where(eq(scrapedMetadata.itemId, id));
+    } else {
+      await db.insert(scrapedMetadata).values({ itemId: id, ...values });
+    }
+
+    const itemPatch: Partial<typeof items.$inferInsert> = {};
+    if (!item.region && merged.detectedRegion) {
+      itemPatch.region = merged.detectedRegion;
+    }
+    if (!item.altTitle && merged.altTitle) {
+      itemPatch.altTitle = merged.altTitle;
+    }
+    if (Object.keys(itemPatch).length > 0) {
+      await db
+        .update(items)
+        .set({ ...itemPatch, updatedAt: new Date().toISOString() })
+        .where(eq(items.id, id));
+    }
+    if (merged.genres.length > 0) {
+      await attachTagNames(id, merged.genres);
     }
 
     const updated = await getItemOr404(id);
