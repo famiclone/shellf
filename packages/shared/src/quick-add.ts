@@ -67,7 +67,7 @@ interface SerialRule {
 
 const SERIAL_RULES: SerialRule[] = [
   // PlayStation 1 / 2
-  { pattern: /^(SLPS|SCPS|SLPM|SCPM|PAPX)-/i, groupSlug: "ps1", region: "NTSC-J" },
+  { pattern: /^(SLPS|SCPS|SLPM|SCPM|PAPX|SLKA|SCAJ|PCPX|PBPX|ESPM|ALCH|TCPS|SIPS)-/i, groupSlug: "ps1", region: "NTSC-J" },
   { pattern: /^(SLUS|SCUS)-/i, groupSlug: "ps1", region: "NTSC-U" },
   { pattern: /^(SLES|SCES)-/i, groupSlug: "ps1", region: "PAL" },
   // Super Famicom / SNES
@@ -83,6 +83,9 @@ const SERIAL_RULES: SerialRule[] = [
   // NES / Famicom (including third-party FC prefixes like SQF-*, FMC-*)
   { pattern: /^(HVC|FMC|SQF)-/i, groupSlug: "famicom", region: "NTSC-J" },
   { pattern: /^NES-/i, groupSlug: "nes", region: null },
+  // Nintendo Wii
+  { pattern: /^RVL-/i, groupSlug: "wii", region: null },
+  { pattern: /^R[A-Z0-9]{5}$/i, groupSlug: "wii", region: null },
   // Mega Drive / Genesis
   { pattern: /^(GM|T-\d)/i, groupSlug: "megadrive", region: null },
 ];

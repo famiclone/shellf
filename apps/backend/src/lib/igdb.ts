@@ -33,6 +33,9 @@ const IGDB_PLATFORM_MAP: Record<string, number> = {
   psx: 7,
   playstation: 7,
   ps2: 8,
+  wii: 5,
+  gamecube: 21,
+  gc: 21,
 };
 
 const JAPANESE_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/;

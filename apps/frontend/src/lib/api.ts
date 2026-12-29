@@ -337,6 +337,11 @@ export const api = {
 };
 
 export function getItemCover(item: Item | Game): string | null {
+  const userBox = item.mediaAssets?.find(
+    (m) => m.type === "box" && m.source !== "scraped",
+  );
+  if (userBox) return api.getMediaUrl(item.id, userBox.id);
+
   const media = item.scrapedMetadata?.media;
   const wantsCartArt =
     item.condition === "cart_only" || item.condition === "loose";
@@ -353,8 +358,6 @@ export function getItemCover(item: Item | Game): string | null {
   if (!item.isOwned && item.scrapedMetadata?.coverUrl) {
     return item.scrapedMetadata.coverUrl;
   }
-  const box = item.mediaAssets?.find((m) => m.type === "box" && m.source !== "scraped");
-  if (box) return api.getMediaUrl(item.id, box.id);
   if (item.scrapedMetadata?.coverUrl) return item.scrapedMetadata.coverUrl;
   const fallbackScrapedBox = item.mediaAssets?.find(
     (m) => m.type === "box" && m.source === "scraped",
